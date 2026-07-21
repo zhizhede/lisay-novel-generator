@@ -1,0 +1,120 @@
+# ============================================================
+# Novel Generator 根 .gitignore
+# 覆盖后端（Maven/Spring Boot）+ 两个前端（Vite/Vue）子目录
+# ============================================================
+
+# ---------- Maven 构建产物 ----------
+target/
+!.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+
+# ---------- Maven 本地配置 ----------
+.mvn/jvm.config
+.mvn/maven.config
+
+# ---------- Java / JVM ----------
+*.class
+*.jar
+*.war
+*.ear
+*.log
+hs_err_pid*
+replay_pid*
+
+# ---------- IDE: IntelliJ IDEA ----------
+.idea/
+*.iws
+*.iml
+*.ipr
+out/
+
+# ---------- IDE: Eclipse ----------
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+
+# ---------- IDE: NetBeans ----------
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.idea/nb-gradle.xml
+/.nb-gradle/
+build/
+!**/src/main/**/build/
+!**/src/test/**/build/
+
+# ---------- IDE: VS Code ----------
+.vscode/
+!.vscode/extensions.json
+
+# ---------- OS ----------
+.DS_Store
+Thumbs.db
+desktop.ini
+$RECYCLE.BIN/
+
+# ---------- 前端兜底（即使子目录漏配 .gitignore 也能拦住） ----------
+# generator-admin-ui / generator-client-ui 共用
+generator-admin-ui/node_modules/
+generator-admin-ui/dist/
+generator-admin-ui/dist-ssr/
+generator-client-ui/node_modules/
+generator-client-ui/dist/
+generator-client-ui/dist-ssr/
+generator-*/coverage/
+generator-*/.cache/
+generator-*/.vite/
+generator-*/.nuxt/
+generator-*/.next/
+generator-*/auto-imports.d.ts
+generator-*/components.d.ts
+
+# ---------- 环境配置 / 密钥 ----------
+# 项目级 application-local.yml（个人配置 / 真实密钥）
+# 注意：application-local.yml.example 模板文件需要提交，务必用 ! 取反
+application-local.yml
+application-local.yaml
+application-*-local.yml
+!application-local.yml.example
+!application-local.yaml.example
+!application-*-local.yml.example
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+*.p12
+
+# ---------- 日志 ----------
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# ---------- 临时文件 ----------
+*.tmp
+*.bak
+*.swp
+*.swo
+*~
+*.orig
+
+# ---------- 数据库 / 备份 ----------
+*.sql.gz
+*.dump
+*.bak.sql
+
+# ---------- 其他 ----------
+*.7z
+*.rar
+*.zip
+*.tar.gz

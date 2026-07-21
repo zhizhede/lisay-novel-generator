@@ -1,0 +1,39 @@
+package com.zzdzz.auth.client.controller;
+
+import com.zzdzz.auth.client.dto.LoginResp;
+import com.zzdzz.auth.client.dto.RefreshReq;
+import com.zzdzz.auth.client.service.ClientAuthService;
+import com.zzdzz.auth.common.dto.LoginReq;
+import com.zzdzz.common.result.Result;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.*;
+
+/**
+ * Client 端认证接口（白名单）
+ */
+@RestController
+@RequestMapping("/api/auth")
+@RequiredArgsConstructor
+public class ClientAuthController {
+
+    private final ClientAuthService clientAuthService;
+
+    @PostMapping("/login")
+    public Result<LoginResp> login(@Valid @RequestBody LoginReq req, HttpServletRequest httpReq) {
+        String ip = clientIp(httpReq);
+        return Result.success(clientAuthService.login(req.getUsername(), req.getPassword(), null, ip));
+    }
+
+    @PostMapping("/refresh")
+    public Result<LoginResp> refresh(@Valid @RequestBody RefreshReq req) {
+        return Result.success(clientAuthService.refresh(req.getRefreshToken()));
+    }
+
+    private String clientIp(HttpServletRequest req) {
+        String ip = req.getHeader("X-Forwarded-For");
+        if (ip != null && !ip.isBlank()) return ip.split(",")[0].trim();
+        return req.getRemoteAddr();
+    }
+}

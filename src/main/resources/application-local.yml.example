@@ -1,0 +1,45 @@
+# ============================================================
+# 本地开发配置模板
+# ============================================================
+# 使用步骤：
+#   1. 复制本文件为 application-local.yml
+#        cp application-local.yml.example application-local.yml
+#   2. 把下方占位符（< ... >）替换成你的真实值
+#   3. application-local.yml 已被 .gitignore 拦截，不会入库
+#
+# 优先级：application-local.yml > 环境变量 > application.yml 默认值
+# ============================================================
+
+# ---- 数据库（覆盖 application.yml 中的占位符）----
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/novel_generator
+    username: postgres
+    password: <你的本地数据库密码>   # 例如 123456
+
+  data:
+    redis:
+      password: <你的 Redis 密码，没有就留空>
+
+# ---- JWT 签名密钥（256-bit Base64，必填）----
+# 生成命令（任选其一）：
+#   openssl rand -base64 64
+#   [Convert]::ToBase64String((1..64 | ForEach-Object { Get-Random -Maximum 256 }))
+jwt:
+  secret: <64 字节随机 Base64 字符串>
+
+# ---- RSA 加密（可选：登录密码走 RSA 加密传输）----
+# 1. 运行 RsaKeyGenerator.main() 生成密钥对
+# 2. 把生成的 PEM 粘贴到下方
+# 3. 把 password.encrypt.enabled 改成 true
+password:
+  encrypt:
+    enabled: false
+    private-key: |
+      -----BEGIN PRIVATE KEY-----
+      <在此粘贴私钥>
+      -----END PRIVATE KEY-----
+    public-key: |
+      -----BEGIN PUBLIC KEY-----
+      <在此粘贴公钥>
+      -----END PUBLIC KEY-----

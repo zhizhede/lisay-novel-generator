@@ -1,0 +1,91 @@
+server:
+  port: 8080
+  servlet:
+    context-path: /
+
+spring:
+  application:
+    name: novel-generator
+
+  # 显式加载 application-local.yml（默认不会被加载）
+  # 文件不存在也不会报错（optional: 前缀），保证生产环境无本地配置文件也能启动
+  config:
+    import: optional:application-local.yml
+
+  # PostgreSQL 数据源（敏感信息通过环境变量 / application-local.yml 注入）
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/novel_generator}
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+      idle-timeout: 30000
+      max-lifetime: 1800000
+
+  # Redis
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      database: 0
+      lettuce:
+        pool:
+          max-active: 16
+          max-idle: 8
+          min-idle: 2
+
+  # Jackson
+  jackson:
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: GMT+8
+    default-property-inclusion: non_null
+
+# MyBatis-Plus
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
+  global-config:
+    db-config:
+      id-type: ASSIGN_ID
+      logic-delete-field: deleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+  mapper-locations: classpath*:mapper/**/*.xml
+
+# JWT 配置
+jwt:
+  # 256-bit 密钥（必须通过环境变量 JWT_SECRET 注入，禁止硬编码）
+  # 生成方式：openssl rand -base64 64
+  secret: ${JWT_SECRET:}
+  issuer: novel-generator
+  # Access Token 有效期（分钟）
+  access-expire-minutes: 30
+  # Refresh Token 有效期（天）
+  refresh-expire-days: 7
+  # 请求头名称
+  header: Authorization
+  # Token 前缀
+  prefix: "Bearer "
+
+# 密码加密开关（RSA）
+# 启用后密钥通过 application-local.yml 的 password.encrypt.private-key / public-key 多行块填入
+# （多行 PEM 用环境变量不便，本文件不预置占位符）
+password:
+  encrypt:
+    # 是否启用 RSA 加密传输（false=明文, true=RSA 加密）
+    enabled: ${RSA_ENABLED:false}
+    # 私钥（PEM），enabled=true 时必填。可运行 RsaKeyGenerator 生成
+    private-key: ${RSA_PRIVATE_KEY:}
+    # 公钥（PEM）
+    public-key: ${RSA_PUBLIC_KEY:}
+
+# 日志
+logging:
+  level:
+    root: INFO
+    com.zzdzz: DEBUG
+    org.springframework.security: INFO
