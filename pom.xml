@@ -60,10 +60,12 @@
         </dependency>
 
         <!-- PostgreSQL -->
+        <!-- 依据 Part 6.5.1：pgvector JDBC 驱动需 ≥ 42.5.0，本项目锁 42.7.4 稳定线 -->
+        <!-- 严禁 scope=runtime，因 P6 AiVectorTypeHandler 需编译期引用 PGobject -->
         <dependency>
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>
-            <scope>runtime</scope>
+            <version>42.7.4</version>
         </dependency>
 
         <!-- Redis (Lettuce) -->

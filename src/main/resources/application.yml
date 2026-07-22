@@ -89,3 +89,66 @@ logging:
     root: INFO
     com.zzdzz: DEBUG
     org.springframework.security: INFO
+
+# ============================================================
+# AI 框架配置段（详见 docs/plans/2026-07-22-ai-framework-design.md Part 1.2.4 / 6.4 / 6.5）
+#   - provider 字段是 Strategy 模式入口（OpenAI 兼容 / Azure / Mock）
+#   - models[].max-context-tokens 必须与模型官方一致，否则截断策略误算
+#   - models[embedding].dimension = vector-store.pgvector.dimension = ai_knowledge_chunk.embedding
+#     ⚠️ 三处必一致，否则启动 fail-fast
+# ============================================================
+ai:
+  provider: openai-compatible
+  endpoint: ${AI_LLM_ENDPOINT:https://api.minimaxi.com/v1}
+  api-key:  ${AI_API_KEY:dev-fake-key-not-for-prod}
+
+  # ---- HTTP 超时（秒） ----
+  llm-timeout-seconds:      60
+  embedding-timeout-seconds: 30
+
+  # ---- 重试策略（仅 IO 错误重试，4xx 不重试） ----
+  retry:
+    max-attempts: 2
+    backoff-base-millis: 500
+
+  # ---- 模型路由表 ----
+  models:
+    - code: MiniMax-Text-01
+      type: chat
+      max-context-tokens: 24576
+      enabled: true
+    - code: MiniMax-Text-02
+      type: chat
+      max-context-tokens: 32768
+      enabled: true
+    - code: text-embedding-3-small
+      type: embedding
+      dimension: 1536
+      enabled: true
+
+  # ---- 默认选择（无 Skill 约束时使用） ----
+  defaults:
+    chat-model: MiniMax-Text-01
+    embedding-model: text-embedding-3-small
+    llm-params:
+      temperature: 0.7
+      top_p: 0.9
+      max_tokens: 2048
+
+  # ---- RAG / 向量存储配置 ----
+  rag:
+    enable-cache: true
+    cache-ttl-days: 30
+    default-top-k: 5
+    default-threshold: 0.65
+    vector-store-type: pgvector
+
+  vector-store:
+    pgvector:
+      dimension: 1536
+      hnsw-ef-search: 100
+
+  # ---- 安全与权限 ----
+  security:
+    max-tool-loop-default: 5
+    tool-dispatch-executor-pool: 8

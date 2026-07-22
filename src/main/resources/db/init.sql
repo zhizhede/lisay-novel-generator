@@ -337,3 +337,120 @@ ON CONFLICT DO NOTHING;
 
 -- 期望返回 2（USER / VIP）
 -- SELECT COUNT(*) FROM sys_client_role WHERE deleted = 0;
+
+-- ============================================================
+--  六、AI 框架元数据表（详见 docs/plans/2026-07-22-ai-framework-design.md）
+--    - 幂等：所有 CREATE / CREATE EXTENSION 都用 IF NOT EXISTS
+--    - 命名：ai_ 前缀统一；元数据表字段顺序 id → 业务字段 → 时间戳 → 软删位
+--    - 安全：DBA 在生产实例手动执行 CREATE EXTENSION vector（需 superuser）
+-- ============================================================
+
+-- 1) pgvector 扩展（DBA 手动，重复执行安全）
+CREATE EXTENSION IF NOT EXISTS vector;
+
+-- 2) pg_trgm 扩展（预留：未来 Hybrid Retrieval）
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+
+-- 3) AI Skill 定义表（JSONB 驱动）
+CREATE TABLE IF NOT EXISTS ai_skill_definition (
+    id                BIGSERIAL    PRIMARY KEY,
+    code              VARCHAR(64)  NOT NULL UNIQUE,
+    name              VARCHAR(128) NOT NULL,
+    description       TEXT         NOT NULL,
+    system_prompt     TEXT         NOT NULL,
+    enable_rag        BOOLEAN      NOT NULL DEFAULT FALSE,
+    rag_config        JSONB        NULL,
+    allow_tool_codes  JSONB        NOT NULL DEFAULT '[]'::jsonb,
+    max_tool_loop     INT          NOT NULL DEFAULT 3,
+    model_constraint  JSONB        NULL,
+    llm_params        JSONB        NULL,
+    status            VARCHAR(16)  NOT NULL DEFAULT 'ACTIVE',
+    version           INT          NOT NULL DEFAULT 1,
+    created_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    created_by        BIGINT       NULL,
+    updated_by        BIGINT       NULL,
+
+    CONSTRAINT ai_skill_status_chk CHECK (status IN ('ACTIVE','DISABLED','DRAFT')),
+    CONSTRAINT ai_skill_loop_chk   CHECK (max_tool_loop BETWEEN 1 AND 20)
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_skill_status_code ON ai_skill_definition(status, code);
+
+COMMENT ON TABLE  ai_skill_definition IS 'AI Skill JSONB 驱动定义表 - 见 docs/plans/2026-07-22-ai-framework-design.md Part 2';
+COMMENT ON COLUMN ai_skill_definition.rag_config       IS '嵌入结构见 Part 2.1.3：collection / topK / threshold / filter / auto_format_chunk / max_chunk_chars';
+COMMENT ON COLUMN ai_skill_definition.allow_tool_codes IS 'varchar[] 范式，例如：["novel.outline.write","knowledge.retrieve"]';
+
+-- 4) AI Tool 元数据表（启动期反射同步，DB 是镜像）
+CREATE TABLE IF NOT EXISTS ai_tool_definition (
+    id                BIGSERIAL    PRIMARY KEY,
+    code              VARCHAR(128) NOT NULL UNIQUE,
+    name              VARCHAR(128) NOT NULL,
+    description       TEXT         NOT NULL,
+    parameters_schema JSONB        NOT NULL,
+    enabled           BOOLEAN      NOT NULL DEFAULT TRUE,
+    scopes            JSONB        NOT NULL DEFAULT '[]'::jsonb,
+    timeout_seconds   INT          NOT NULL DEFAULT 15,
+    version           INT          NOT NULL DEFAULT 1,
+    status            VARCHAR(16)  NOT NULL DEFAULT 'ACTIVE',
+    created_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT ai_tool_status_chk  CHECK (status IN ('ACTIVE','DISABLED')),
+    CONSTRAINT ai_tool_timeout_chk CHECK (timeout_seconds BETWEEN 1 AND 120)
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_tool_status_code ON ai_tool_definition(status, code);
+
+COMMENT ON TABLE  ai_tool_definition IS 'AI Tool 元数据表 - 见设计文档 Part 3';
+COMMENT ON COLUMN ai_tool_definition.parameters_schema IS '以 Java 反射为准（启动期同步），DB 是镜像';
+COMMENT ON COLUMN ai_tool_definition.version IS '接口签名 hash 截断，每次反射签名变更推进';
+
+-- 5) AI 知识库向量表（pgvector + HNSW）
+--    维度 N 由 EmbeddingClient.getDimension() 决定（v1 默认 1536）
+--    切换模型导致维度不一致时，需 ALTER TABLE + DROP/CREATE INDEX
+CREATE TABLE IF NOT EXISTS ai_knowledge_chunk (
+    id           BIGSERIAL    PRIMARY KEY,
+    collection   VARCHAR(64)  NOT NULL,
+    doc_id       VARCHAR(64)  NOT NULL,
+    chunk_index  INT          NOT NULL,
+    content      TEXT         NOT NULL,
+    embedding    vector(1536) NOT NULL,
+    metadata     JSONB        NOT NULL DEFAULT '{}'::jsonb,
+    created_at   TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at   TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    deleted      BOOLEAN      NOT NULL DEFAULT FALSE,
+
+    CONSTRAINT ai_kc_unique UNIQUE (collection, doc_id, chunk_index)
+);
+
+-- HNSW 索引（cosine 距离，Part 6.5.2 论证 m=16, ef_construction=64）
+CREATE INDEX IF NOT EXISTS idx_ai_kc_embedding_hnsw
+    ON ai_knowledge_chunk
+    USING hnsw (embedding vector_cosine_ops)
+    WITH (m = 16, ef_construction = 64);
+
+CREATE INDEX IF NOT EXISTS idx_ai_kc_collection_deleted ON ai_knowledge_chunk(collection, deleted);
+
+COMMENT ON TABLE  ai_knowledge_chunk IS 'AI 知识库向量表 - 见设计文档 Part 6';
+COMMENT ON COLUMN ai_knowledge_chunk.embedding IS '维度 N 由 EmbeddingClient.getDimension() 决定，建表后修改需同步 HNSW 索引';
+COMMENT ON COLUMN ai_knowledge_chunk.deleted    IS 'v1 软删开关；物理删除由定时任务清理（v2 reserved）';
+
+-- 6) AI 启动健康检查视图（Actuator 引用）
+CREATE OR REPLACE VIEW v_ai_health AS
+SELECT
+    (SELECT COUNT(*) FROM pg_indexes
+     WHERE indexname = 'idx_ai_kc_embedding_hnsw') AS hnsw_index_count,
+    (SELECT COUNT(*) FROM pg_extension WHERE extname = 'vector')        AS pgvector_count;
+
+COMMENT ON VIEW v_ai_health IS 'AI 启动健康检查：HNSW 索引存在 + pgvector 扩展存在 - 见设计文档 Part 6.7';
+
+-- ============================================================
+--  七、AI 收尾校验
+-- ============================================================
+
+-- 期望返回 3（ai_skill_definition / ai_tool_definition / ai_knowledge_chunk）
+-- SELECT COUNT(*) FROM information_schema.tables WHERE table_name LIKE 'ai_%';
+
+-- 期望返回 1（HNSW 索引）
+-- SELECT * FROM v_ai_health;
