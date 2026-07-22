@@ -1,0 +1,47 @@
+# ============================================================
+# 测试环境配置（src/test/resources/application-test.yml）
+# ============================================================
+# 加载条件：测试类加 @ActiveProfiles("test")
+#
+# 关键约定：
+#   1. 直接复用主 application.yml 的 PostgreSQL 连接（用户本地真实 PG）
+#   2. spring.sql.init.mode=never 防止测试期重复执行 init.sql
+#   3. 测试只覆盖 AI 段 YAML，不覆盖 DB 连接（让真实 PG 生效）
+#   4. AI 段使用 mock 值，避免触发真实 LLM 调用
+# ============================================================
+
+# 数据库连接：完全复用 application.yml + 环境变量
+# (不写则继承 application.yml 的 PostgreSQL 配置)
+
+# 不要让 Spring 自动执行 init.sql（用户已手工执行过）
+spring:
+  sql:
+    init:
+      mode: never
+
+# ============================================================
+# AI 段：测试专用 mock 配置（避免调真实 LLM）
+# ============================================================
+ai:
+  providers:
+    list:
+      - code: openai-compatible
+        base-url: http://localhost:9999/v1          # 不存在的地址，但测试不会真调
+        api-key: test-mock-key
+        default-model: test-model
+        timeout-millis: 5000
+
+  models:
+    default-model: test-model
+    list:
+      - code: test-model
+        provider: openai-compatible
+        type: CHAT
+        enabled: true
+        priority: 10
+        max-tokens: 4096
+
+# 日志
+logging:
+  level:
+    com.zzdzz.ai: DEBUG

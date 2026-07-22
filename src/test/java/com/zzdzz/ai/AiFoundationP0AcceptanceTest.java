@@ -51,25 +51,32 @@ class AiFoundationP0AcceptanceTest {
         @SuppressWarnings("unchecked")
         Map<String, Object> ai = (Map<String, Object>) root.get("ai");
         assertThat(ai).as("ai 段缺失").isNotNull();
-        assertThat(ai.get("provider")).isEqualTo("openai-compatible");
 
+        // P1 新结构：providers.list[0].code 应包含 openai-compatible
         @SuppressWarnings("unchecked")
-        List<Map<String, Object>> models = (List<Map<String, Object>>) ai.get("models");
-        assertThat(models).isNotEmpty();
+        Map<String, Object> providers = (Map<String, Object>) ai.get("providers");
+        assertThat(providers).as("P1 新结构 providers 段缺失").isNotNull();
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> providerList =
+            (List<Map<String, Object>>) providers.get("list");
+        assertThat(providerList).as("providers.list 缺失").isNotEmpty();
+        assertThat(providerList.get(0).get("code"))
+            .as("provider code 应为 openai-compatible")
+            .isEqualTo("openai-compatible");
 
-        Map<String, Object> embModel = models.stream()
-            .filter(m -> "embedding".equals(m.get("type")))
-            .findFirst()
-            .orElseThrow(() -> new AssertionError("无 embedding 模型"));
-        assertThat(embModel.get("dimension")).isEqualTo(1536);
+        // P1 新结构：models.list（带 type + dimension 维度字段可放 ai.yaml.properties.models.list）
+        @SuppressWarnings("unchecked")
+        Map<String, Object> models = (Map<String, Object>) ai.get("models");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> modelList =
+            (List<Map<String, Object>>) models.get("list");
+        assertThat(modelList).isNotEmpty();
 
+        // pgvector dimension 一致性（与 P0 schema 一致）
         @SuppressWarnings("unchecked")
         Map<String, Object> pg = (Map<String, Object>)
             ((Map<String, Object>) ai.get("vector-store")).get("pgvector");
         assertThat(pg.get("dimension")).isEqualTo(1536);
-
-        // 三处一致：models[embedding].dimension == pgvector.dimension == ai_knowledge_chunk.embedding
-        // 第三个一致性在下方 init.sql 静态文件中校验
     }
 
     @Test

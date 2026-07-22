@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>P1 AI 接口手动测试台</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    margin: 0; padding: 16px; background: #f4f5f7; color: #2c3e50;
+  }
+  h1 { margin: 0 0 16px; font-size: 22px; }
+  h2 { margin: 24px 0 12px; font-size: 16px; border-left: 4px solid #5b8def; padding-left: 8px; }
+  .panel { background: #fff; border-radius: 8px; padding: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.06); margin-bottom: 16px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+  label { font-size: 12px; color: #666; min-width: 80px; }
+  input, textarea, select {
+    flex: 1; min-width: 200px;
+    border: 1px solid #d9dce0; border-radius: 4px; padding: 6px 10px; font-size: 13px;
+    font-family: inherit;
+  }
+  textarea { font-family: 'Consolas', 'Monaco', monospace; min-height: 60px; resize: vertical; }
+  button {
+    border: none; border-radius: 4px; padding: 8px 14px; cursor: pointer;
+    font-size: 13px; font-weight: 500; transition: opacity .15s;
+    background: #5b8def; color: #fff;
+  }
+  button:hover { opacity: .85; }
+  button.secondary { background: #6c757d; }
+  button.danger { background: #e74c3c; }
+  button.success { background: #27ae60; }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  .btn-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 8px; }
+  .btn-item {
+    display: flex; flex-direction: column; align-items: stretch; gap: 4px;
+    background: #f8f9fa; border-radius: 6px; padding: 10px; border: 1px solid #e9ecef;
+  }
+  .btn-item .desc { font-size: 11px; color: #888; line-height: 1.4; }
+  .btn-item button { width: 100%; }
+  .status-bar { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  .status-pill { padding: 4px 10px; border-radius: 12px; font-size: 11px; font-weight: 600; }
+  .pill-ok { background: #d4edda; color: #155724; }
+  .pill-fail { background: #f8d7da; color: #721c24; }
+  .pill-wait { background: #fff3cd; color: #856404; }
+  pre.output {
+    background: #1e1e1e; color: #d4d4d4; padding: 12px; border-radius: 6px;
+    font-family: 'Consolas', 'Monaco', monospace; font-size: 12px;
+    max-height: 400px; overflow: auto; white-space: pre-wrap; word-break: break-all;
+    margin: 8px 0 0;
+  }
+  .key { color: #9cdcfe; }
+  .str { color: #ce9178; }
+  .num { color: #b5cea8; }
+  .bool { color: #569cd6; }
+  .nul { color: #808080; }
+  table.audit { width: 100%; border-collapse: collapse; font-size: 12px; }
+  table.audit th, table.audit td { padding: 6px 8px; border-bottom: 1px solid #e9ecef; text-align: left; }
+  table.audit th { background: #f8f9fa; font-weight: 600; }
+  table.audit tr:hover { background: #f8f9fa; }
+  .badge-success { background: #d4edda; color: #155724; padding: 2px 6px; border-radius: 3px; }
+  .badge-fail    { background: #f8d7da; color: #721c24; padding: 2px 6px; border-radius: 3px; }
+  .help { font-size: 11px; color: #888; margin-top: 4px; }
+  .token-box { font-family: monospace; font-size: 11px; padding: 6px 8px; background: #f8f9fa;
+               border-radius: 4px; word-break: break-all; max-height: 60px; overflow: auto; }
+</style>
+</head>
+<body>
+
+<h1>🧪 P1 AI 接口手动测试台</h1>
+
+<!-- ============ 配置区 ============ -->
+<div class="panel">
+  <h2>连接配置（双 token：admin 管理 / client 调用）</h2>
+  <div class="row">
+    <label>Base URL</label>
+    <input id="baseUrl" value="http://localhost:8080" />
+    <button class="secondary" onclick="clearAll()">清空响应</button>
+  </div>
+  <div class="row" style="background:#f0f4ff;padding:8px;border-radius:4px">
+    <b style="min-width:80px">🛡️ Admin</b>
+    <label>账号</label>
+    <input id="username" value="admin" style="max-width:120px" />
+    <label>密码</label>
+    <input id="password" value="123456" style="max-width:120px" type="password" />
+    <button class="success" onclick="login('admin')">1a. 登录 admin 拿 JWT</button>
+    <span class="status-pill pill-wait" id="authPill">admin 未登录</span>
+  </div>
+  <div class="row" style="background:#f0fff4;padding:8px;border-radius:4px">
+    <b style="min-width:80px">👤 Client</b>
+    <label>账号</label>
+    <input id="cUsername" value="user" style="max-width:120px" />
+    <label>密码</label>
+    <input id="cPassword" value="123456" style="max-width:120px" type="password" />
+    <button class="success" onclick="login('client')">1b. 登录 client 拿 JWT</button>
+    <span class="status-pill pill-wait" id="cAuthPill">client 未登录</span>
+  </div>
+  <div class="status-bar">
+    <span style="flex:1">
+      <div style="font-size:11px;color:#888">admin token:</div>
+      <div class="token-box" id="tokenBox">—</div>
+    </span>
+    <span style="flex:1">
+      <div style="font-size:11px;color:#888">client token:</div>
+      <div class="token-box" id="cTokenBox">—</div>
+    </span>
+  </div>
+</div>
+
+<!-- ============ Admin 接口 ============ -->
+<div class="panel">
+  <h2>🛠️ Admin 接口（需 JWT）</h2>
+  <div class="btn-grid">
+    <div class="btn-item">
+      <button onclick="api('GET','/api/admin/ai/skill/health')">② Skill 健康检查</button>
+      <div class="desc">GET /api/admin/ai/skill/health · 看 SkillRegistry 加载了几条</div>
+    </div>
+    <div class="btn-item">
+      <button onclick="api('GET','/api/admin/ai/skill/codes')">③ Skill 代码列表</button>
+      <div class="desc">GET /api/admin/ai/skill/codes</div>
+    </div>
+    <div class="btn-item">
+      <div class="row" style="margin-bottom:4px">
+        <input id="detailCode" value="novel.outline" style="min-width:0;flex:1" />
+        <button onclick="api('GET','/api/admin/ai/skill/'+val('detailCode'))">④ 详情</button>
+      </div>
+      <div class="desc">GET /api/admin/ai/skill/{code}</div>
+    </div>
+    <div class="btn-item">
+      <button onclick="putSkill()">⑤ 修改 prompt（热加载验证）</button>
+      <div class="desc">PUT /api/admin/ai/skill/novel.outline · 会自动改 prompt 立即 GET 验证缓存</div>
+    </div>
+    <div class="btn-item">
+      <button class="secondary" onclick="api('POST','/api/admin/ai/skill/reload')">⑥ 全量重载</button>
+      <div class="desc">POST /api/admin/ai/skill/reload</div>
+    </div>
+    <div class="btn-item">
+      <button class="secondary" onclick="api('POST','/api/admin/ai/skill/reload/novel.chapter')">⑦ 单条重载</button>
+      <div class="desc">POST /api/admin/ai/skill/reload/{code}</div>
+    </div>
+    <div class="btn-item">
+      <button onclick="apiAuditRecent()">⑩ 最近审计（按 skillCode）</button>
+      <div class="desc">GET /api/admin/ai/skill/audit/recent?skillCode=...</div>
+    </div>
+    <div class="btn-item">
+      <div class="row" style="margin-bottom:4px">
+        <input id="traceInput" placeholder="输入 traceId" style="min-width:0;flex:1" />
+        <button onclick="api('GET','/api/admin/ai/skill/audit/'+val('traceInput'))">⑨ 按 trace 查</button>
+      </div>
+      <div class="desc">GET /api/admin/ai/skill/audit/{traceId}</div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ Invoke（真 LLM） ============ -->
+<div class="panel">
+  <h2>🤖 Invoke 接口（真调 LLM，需 JWT）</h2>
+  <div class="row">
+    <label>skillCode</label>
+    <select id="invokeSkill">
+      <option value="novel.outline">novel.outline（大纲）</option>
+      <option value="novel.chapter">novel.chapter（章节）</option>
+      <option value="novel.polish">novel.polish（润色）</option>
+    </select>
+    <label>userType</label>
+    <select id="invokeUserType">
+      <option>CLIENT</option>
+      <option>ADMIN</option>
+    </select>
+  </div>
+  <div class="row" style="align-items:flex-start">
+    <label>userInput</label>
+    <textarea id="invokeInput">一个黑猫在程序员家中观察人类日常的温馨故事，第一章大纲</textarea>
+  </div>
+  <div class="row">
+    <button class="success" onclick="invoke()">⑧ 调用 Skill（真 LLM，用 client token，可能等 3-10s）</button>
+    <span class="help">→ 调用成功后会自动把 traceId 填到上方"按 trace 查"输入框</span>
+  </div>
+</div>
+
+<!-- ============ 错误场景 ============ -->
+<div class="panel">
+  <h2>❌ 错误场景验证</h2>
+  <div class="btn-grid">
+    <div class="btn-item">
+      <button class="danger" onclick="noAuth()">⑪ 未授权访问（应 401）</button>
+      <div class="desc">不带 token 调 /api/admin/ai/skill/codes</div>
+    </div>
+    <div class="btn-item">
+      <button class="danger" onclick="adminCannotInvoke()">⑪b admin token 调 invoke（应 403）</button>
+      <div class="desc">用 admin token 调 /api/client/ai/skill/invoke · 验证强制 CLIENT</div>
+    </div>
+    <div class="btn-item">
+      <button class="danger" onclick="tooLong()">⑫ 超长输入（5000 字）</button>
+      <div class="desc">InputLengthGuard 应拦截（默认 2000 字）</div>
+    </div>
+    <div class="btn-item">
+      <button class="danger" onclick="notFound()">⑬ 不存在的 Skill</button>
+      <div class="desc">skillCode=nonexistent.skill</div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 响应输出区 ============ -->
+<div class="panel">
+  <h2>📤 响应输出</h2>
+  <div id="lastMeta" class="help">尚无响应</div>
+  <pre class="output" id="output">点击上方任意按钮即可看到响应（彩色 JSON）。</pre>
+</div>
+
+<!-- ============ 审计表 ============ -->
+<div class="panel" id="auditPanel" style="display:none">
+  <h2>📊 最近审计（来自⑩）</h2>
+  <table class="audit">
+    <thead><tr>
+      <th>traceId</th><th>skill</th><th>totalTokens</th><th>latencyMs</th><th>success</th><th>invokedAt</th>
+    </tr></thead>
+    <tbody id="auditTbody"></tbody>
+  </table>
+</div>
+
+<script>
+// ====== 工具 ======
+function val(id) { return document.getElementById(id).value.trim(); }
+function base()  { return val('baseUrl').replace(/\/+$/, ''); }
+function adminToken()   { return localStorage.getItem('jwt_admin')   || ''; }
+function clientToken()  { return localStorage.getItem('jwt_client')  || ''; }
+
+function setPill(id, ok, msg) {
+  const p = document.getElementById(id);
+  p.className = 'status-pill ' + (ok ? 'pill-ok' : 'pill-fail');
+  p.textContent = msg;
+}
+function showJson(obj, status, ms) {
+  document.getElementById('lastMeta').innerHTML =
+    `<b>${status}</b> · 耗时 <b>${ms}ms</b> · ` + new Date().toLocaleTimeString();
+  document.getElementById('output').innerHTML = syntaxHighlight(JSON.stringify(obj, null, 2));
+}
+function syntaxHighlight(json) {
+  return json.replace(/("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g,
+    m => {
+      let cls = 'num';
+      if (/^"/.test(m)) cls = /:$/.test(m) ? 'key' : 'str';
+      else if (/true|false/.test(m)) cls = 'bool';
+      else if (/null/.test(m)) cls = 'nul';
+      return '<span class="' + cls + '">' + m + '</span>';
+    });
+}
+function clearAll() {
+  document.getElementById('output').textContent = '已清空';
+  document.getElementById('lastMeta').textContent = '';
+  document.getElementById('auditPanel').style.display = 'none';
+}
+
+// ====== 登录（双端） ======
+async function login(role) {
+  const t0 = performance.now();
+  const url    = role === 'admin' ? '/api/admin/login' : '/api/auth/login';
+  const body   = role === 'admin'
+       ? { username: val('username'), password: val('password') }
+       : { username: val('cUsername'), password: val('cPassword') };
+  const pillId = role === 'admin' ? 'authPill' : 'cAuthPill';
+  const boxId  = role === 'admin' ? 'tokenBox' : 'cTokenBox';
+  const storeKey = role === 'admin' ? 'jwt_admin' : 'jwt_client';
+  try {
+    const r = await fetch(base() + url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    const ms = Math.round(performance.now() - t0);
+    const j = await r.json();
+    if (j.data && j.data.token) {
+      localStorage.setItem(storeKey, j.data.token);
+      document.getElementById(boxId).textContent = j.data.token;
+      setPill(pillId, true, '✓ 已登录 · token 长度 ' + j.data.token.length);
+      showJson(j, 'HTTP ' + r.status, ms);
+    } else {
+      setPill(pillId, false, '✗ 登录失败');
+      showJson(j, 'HTTP ' + r.status, ms);
+    }
+  } catch (e) {
+    setPill(pillId, false, '✗ 网络错误');
+    showJson({ error: e.message }, 'FAIL', 0);
+  }
+}
+
+// ====== 通用调用（默认用 admin token；要切 client 用 useClientToken=true） ======
+async function api(method, path, body, useClientToken) {
+  const t0 = performance.now();
+  const headers = { 'Content-Type': 'application/json' };
+  const tk = useClientToken ? clientToken() : adminToken();
+  if (tk) headers['Authorization'] = 'Bearer ' + tk;
+  try {
+    const r = await fetch(base() + path, {
+      method, headers,
+      body: body ? JSON.stringify(body) : undefined
+    });
+    const ms = Math.round(performance.now() - t0);
+    let j;
+    const ct = r.headers.get('content-type') || '';
+    if (ct.includes('application/json')) j = await r.json();
+    else j = { rawText: await r.text() };
+    showJson(j, 'HTTP ' + r.status, ms);
+    return j;
+  } catch (e) {
+    showJson({ error: e.message }, 'FAIL', 0);
+  }
+}
+
+// ====== 特定场景 ======
+async function putSkill() {
+  const marker = 'HTML-TEST-' + Date.now();
+  const j = await api('PUT', '/api/admin/ai/skill/novel.outline', {
+    systemPrompt: marker + ' 修改过的 prompt',
+    name: '大纲生成（HTML 测试改过）',
+    description: 'P1 HTML 手动测试',
+    status: 'ACTIVE',
+    version: 99,
+    maxToolLoop: 3,
+    enableRag: false
+  });
+  if (j && j.code === 0) {
+    const d = await api('GET', '/api/admin/ai/skill/novel.outline');
+    const ok = d && d.data && d.data.systemPrompt && d.data.systemPrompt.indexOf(marker) === 0;
+    showJson({ putResp: j, hotReloadVerified: ok, cachePrompt:
+      d && d.data ? d.data.systemPrompt.substring(0, 80) + '...' : 'N/A' },
+      ok ? 'HTTP 200 · 热加载成功' : 'HTTP 200 · 热加载失败', 0);
+  }
+}
+
+async function invoke() {
+  const body = {
+    skillCode: val('invokeSkill'),
+    userInput: val('invokeInput'),
+    userType: 'CLIENT'
+  };
+  const t0 = performance.now();
+  const headers = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + clientToken() };
+  try {
+    const r = await fetch(base() + '/api/client/ai/skill/invoke', {
+      method: 'POST', headers, body: JSON.stringify(body)
+    });
+    const ms = Math.round(performance.now() - t0);
+    const j = await r.json();
+    showJson(j, 'HTTP ' + r.status + ' · 耗时 ' + ms + 'ms', ms);
+    if (j.data && j.data.traceId) document.getElementById('traceInput').value = j.data.traceId;
+  } catch (e) {
+    showJson({ error: e.message }, 'FAIL', 0);
+  }
+}
+
+async function apiAuditRecent() {
+  const j = await api('GET', '/api/admin/ai/skill/audit/recent?skillCode=' + val('invokeSkill') + '&limit=10');
+  if (j && j.data && Array.isArray(j.data)) {
+    const tbody = document.getElementById('auditTbody');
+    tbody.innerHTML = j.data.map(r => `
+      <tr>
+        <td><code>${r.traceId.substring(0,12)}...</code></td>
+        <td>${r.skillCode}</td>
+        <td>${r.totalTokens}</td>
+        <td>${r.latencyMs}</td>
+        <td><span class="${r.success ? 'badge-success' : 'badge-fail'}">${r.success}</span></td>
+        <td>${(r.invokedAt || '').substring(0,19)}</td>
+      </tr>`).join('');
+    document.getElementById('auditPanel').style.display = 'block';
+  }
+}
+
+async function noAuth() {
+  const t0 = performance.now();
+  try {
+    const r = await fetch(base() + '/api/admin/ai/skill/codes');
+    const ms = Math.round(performance.now() - t0);
+    const j = await r.json().catch(() => ({}));
+    showJson({ httpStatus: r.status, body: j, expected: 401, actual: r.status,
+               pass: r.status === 401 }, 'HTTP ' + r.status, ms);
+  } catch (e) {
+    showJson({ error: e.message, pass: '网络层异常也算拦截' }, 'FAIL', 0);
+  }
+}
+
+async function adminCannotInvoke() {
+  // 用 admin token 调 /api/client/ai/skill/invoke，应该被拦截
+  const t0 = performance.now();
+  const headers = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + adminToken() };
+  try {
+    const r = await fetch(base() + '/api/client/ai/skill/invoke', {
+      method: 'POST', headers, body: JSON.stringify({
+        skillCode: 'novel.outline', userInput: 'admin 越权调用', userType: 'CLIENT'
+      })
+    });
+    const ms = Math.round(performance.now() - t0);
+    const j = await r.json().catch(() => ({}));
+    showJson({ httpStatus: r.status, body: j,
+               expected: 403, actual: r.status,
+               pass: r.status === 403 || (j.code && j.code >= 4000 && j.code < 5000)
+             }, 'HTTP ' + r.status, ms);
+  } catch (e) {
+    showJson({ error: e.message }, 'FAIL', 0);
+  }
+}
+
+async function tooLong() {
+  const long = '猫'.repeat(5000);
+  await api('POST', '/api/client/ai/skill/invoke', {
+    skillCode: 'novel.outline', userInput: long, userType: 'CLIENT'
+  }, true);  // 用 client token
+}
+
+async function notFound() {
+  await api('POST', '/api/client/ai/skill/invoke', {
+    skillCode: 'nonexistent.skill', userInput: 'test', userType: 'CLIENT'
+  }, true);  // 用 client token
+}
+
+// ====== 启动时自动恢复 token ======
+window.addEventListener('DOMContentLoaded', () => {
+  const a = localStorage.getItem('jwt_admin');
+  const c = localStorage.getItem('jwt_client');
+  if (a) {
+    document.getElementById('tokenBox').textContent = a;
+    setPill('authPill', true, '✓ 已恢复 admin 登录（本地存储）');
+  }
+  if (c) {
+    document.getElementById('cTokenBox').textContent = c;
+    setPill('cAuthPill', true, '✓ 已恢复 client 登录（本地存储）');
+  }
+});
+</script>
+</body>
+</html>
