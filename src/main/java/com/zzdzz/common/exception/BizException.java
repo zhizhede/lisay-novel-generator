@@ -25,4 +25,14 @@ public class BizException extends RuntimeException {
         super(message);
         this.code = code;
     }
+
+    public BizException(ResultCode rc, Throwable cause) {
+        super(rc.getMessage(), cause);
+        this.code = rc.getCode();
+    }
+
+    public BizException(ResultCode rc, String message, Throwable cause) {
+        super(message, cause);
+        this.code = rc.getCode();
+    }
 }

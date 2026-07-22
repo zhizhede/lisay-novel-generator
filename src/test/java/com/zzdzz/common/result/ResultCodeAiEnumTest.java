@@ -123,12 +123,15 @@ class ResultCodeAiEnumTest {
         }
 
         @Test
-        @DisplayName("4xxx 段位枚举数量 = 15 (4100~4105 + 4200~4205 + 4300~4302)")
+        @DisplayName("4xxx 段位枚举数量 = 31 (P0 15 + P1 16)")
         void shouldHaveExactCount() {
             long count = Arrays.stream(ResultCode.values())
                 .filter(rc -> rc.getCode() >= 4100 && rc.getCode() <= 4399)
                 .count();
-            assertThat(count).isEqualTo(15);
+            // P0: 4100-4105 (6) + 4200-4205 (6) + 4300-4302 (3) = 15
+            // P1: 4110-4115 (6) + 4210-4213 (4) + 4320 (1) + 4330-4333 (4) + 4340 (1) = 16
+            // 合计 31
+            assertThat(count).isEqualTo(31);
         }
     }
 }

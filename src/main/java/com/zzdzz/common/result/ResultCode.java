@@ -65,7 +65,29 @@ public enum ResultCode {
     // ============================================================
     AI_PROMPT_RENDER_FAILED(4300, "Prompt 渲染失败"),
     AI_TOOL_FATAL(4301, "Tool 致命异常"),
-    AI_REACH_MAX_TOOL_LOOP(4302, "触达 max_tool_loop 上限");
+    AI_REACH_MAX_TOOL_LOOP(4302, "触达 max_tool_loop 上限"),
+
+    // ★★★ P1 增量：41xx 补 6 条配置类（P1.6 ModelRouter / P1.8 SkillRegistry）
+    AI_CONFIG_MISSING_DEFAULT_MODEL(4110, "未配置默认模型（ai.models.default 缺失）"),
+    AI_CONFIG_MODEL_NOT_FOUND(4111, "模型不存在或未启用"),
+    AI_CONFIG_MODEL_DISABLED(4112, "模型已停用"),
+    AI_CONFIG_SKILL_NOT_FOUND(4113, "Skill 未在 ai_skill_definition 注册表中"),
+    AI_SKILL_DISABLED(4114, "Skill 已停用"),
+    AI_SKILL_EXECUTION_FAILED(4115, "Skill 执行失败"),
+
+    // ★★★ P1 增量：42xx 补 4 条 LLM IO（P1.5 RemoteLlmClient 异常翻译）
+    AI_LLM_EMPTY_RESPONSE(4210, "LLM 返回内容为空"),
+    AI_LLM_IO_ERROR(4211, "LLM 网络或解析异常"),
+    AI_LLM_AUTH_FAILED(4212, "LLM 鉴权失败"),
+    AI_LLM_RATE_LIMIT(4213, "LLM 调用频率超限"),
+
+    // ★★★ P1 增量：43xx 补 6 条运行时 + 输入（P1.9 引擎 / P1.11 输入防护）
+    AI_SKILL_INVALID_STATE(4320, "Skill 引擎状态非法"),
+    AI_INPUT_TOO_LONG(4330, "输入文本过长"),
+    AI_INPUT_INVALID_CHARSET(4331, "输入含非法字符集"),
+    AI_INPUT_EMPTY(4332, "输入为空"),
+    AI_INPUT_TOO_MANY_VARS(4333, "模板变量过多"),
+    AI_RUNTIME_UNEXPECTED(4340, "AI 运行时出现未预期异常");
 
     private final int code;
     private final String message;

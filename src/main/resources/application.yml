@@ -98,44 +98,61 @@ logging:
 #     ⚠️ 三处必一致，否则启动 fail-fast
 # ============================================================
 ai:
-  provider: openai-compatible
-  endpoint: ${AI_LLM_ENDPOINT:https://api.minimaxi.com/v1}
-  api-key:  ${AI_API_KEY:dev-fake-key-not-for-prod}
+  # ============================================================
+  # P1 起采用 AiYamlProperties 绑定的新结构
+  # 顶层字段：provider(单一) / endpoint / api-key / models / providers /
+  #          llm.client (HTTP) / rag / vector-store / defaults / security
+  # 注意：models 与 providers 均为 list[] + default 子结构
+  # ============================================================
 
-  # ---- HTTP 超时（秒） ----
-  llm-timeout-seconds:      60
-  embedding-timeout-seconds: 30
+  # ---- HTTP 客户端配置（绑定 LlmHttpProperties） ----
+  llm:
+    client:
+      connect-timeout-millis: 5000
+      read-timeout-millis: 60000
+      max-retries: 2
+      retry-backoff-millis: 500
+      user-agent: "novel-generator-ai/1.0"
+      extra-headers: {}
 
-  # ---- 重试策略（仅 IO 错误重试，4xx 不重试） ----
-  retry:
-    max-attempts: 2
-    backoff-base-millis: 500
+  # ---- Provider 列表（绑定 AiYamlProperties.providers） ----
+  providers:
+    list:
+      - code: openai-compatible
+        base-url: ${AI_LLM_ENDPOINT:https://api.minimaxi.com/v1}
+        api-key:  ${AI_API_KEY:dev-fake-key-not-for-prod}
+        default-model: MiniMax-Text-01
+        timeout-millis: 60000
 
-  # ---- 模型路由表 ----
+  # ---- 模型列表（绑定 AiYamlProperties.models） ----
   models:
-    - code: MiniMax-Text-01
-      type: chat
-      max-context-tokens: 24576
-      enabled: true
-    - code: MiniMax-Text-02
-      type: chat
-      max-context-tokens: 32768
-      enabled: true
-    - code: text-embedding-3-small
-      type: embedding
-      dimension: 1536
-      enabled: true
+    default-model: MiniMax-Text-01   # 绑定 Models.defaultModel（Spring relaxed binding）
+    list:
+      - code: MiniMax-Text-01
+        provider: openai-compatible
+        type: CHAT
+        enabled: true
+        priority: 10
+        max-tokens: 24576
+        params:
+          temperature: 0.7
+          top_p: 0.9
+      - code: MiniMax-Text-02
+        provider: openai-compatible
+        type: CHAT
+        enabled: true
+        priority: 20
+        max-tokens: 32768
+        params:
+          temperature: 0.7
+      - code: text-embedding-3-small
+        provider: openai-compatible
+        type: EMBED
+        enabled: true
+        priority: 10
+        max-tokens: 8192
 
-  # ---- 默认选择（无 Skill 约束时使用） ----
-  defaults:
-    chat-model: MiniMax-Text-01
-    embedding-model: text-embedding-3-small
-    llm-params:
-      temperature: 0.7
-      top_p: 0.9
-      max_tokens: 2048
-
-  # ---- RAG / 向量存储配置 ----
+  # ---- RAG / 向量存储配置（P3 真正用，P1 保留配置位） ----
   rag:
     enable-cache: true
     cache-ttl-days: 30
@@ -147,6 +164,15 @@ ai:
     pgvector:
       dimension: 1536
       hnsw-ef-search: 100
+
+  # ---- 默认选择（无 Skill 约束时使用） ----
+  defaults:
+    chat-model: MiniMax-Text-01
+    embedding-model: text-embedding-3-small
+    llm-params:
+      temperature: 0.7
+      top_p: 0.9
+      max_tokens: 2048
 
   # ---- 安全与权限 ----
   security:

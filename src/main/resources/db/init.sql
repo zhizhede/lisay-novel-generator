@@ -445,6 +445,58 @@ SELECT
 
 COMMENT ON VIEW v_ai_health IS 'AI 启动健康检查：HNSW 索引存在 + pgvector 扩展存在 - 见设计文档 Part 6.7';
 
+
+-- ============================================================
+--  七、AI 审计日志表（ai_audit_log）
+-- ============================================================
+--  每次 Skill / LLM 调用的全链路审计 + Token 用量持久化
+--  用途：
+--    1) 调试 / 排错（traceId 串联所有日志）
+--    2) Token 用量统计（计费基础 P2 用）
+--    3) Skill 使用频次分析（Admin 后台展示）
+--    4) 异常溯源（error_code + error_message 完整保存）
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS ai_audit_log (
+    id                  BIGSERIAL    PRIMARY KEY,
+    trace_id            VARCHAR(64)  NOT NULL,
+    skill_code          VARCHAR(64)  NOT NULL,
+    user_id             BIGINT,
+    user_type           VARCHAR(16),
+    session_id          VARCHAR(64),
+    prompt_chars        INTEGER     NOT NULL DEFAULT 0,
+    response_chars      INTEGER     NOT NULL DEFAULT 0,
+    prompt_tokens_est   INTEGER     NOT NULL DEFAULT 0,
+    completion_tokens   INTEGER     NOT NULL DEFAULT 0,
+    total_tokens        INTEGER     NOT NULL DEFAULT 0,
+    model_used          VARCHAR(64),
+    latency_ms          INTEGER     NOT NULL DEFAULT 0,
+    success             BOOLEAN      NOT NULL,
+    error_code          INTEGER,
+    error_message       VARCHAR(512),
+    invoked_at          TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT ai_audit_log_success_chk CHECK (success IN (true, false)),
+    CONSTRAINT ai_audit_log_tokens_chk  CHECK (total_tokens >= 0),
+    CONSTRAINT ai_audit_log_latency_chk CHECK (latency_ms >= 0)
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_audit_trace_id    ON ai_audit_log(trace_id);
+CREATE INDEX IF NOT EXISTS idx_ai_audit_skill_code  ON ai_audit_log(skill_code);
+CREATE INDEX IF NOT EXISTS idx_ai_audit_user_id     ON ai_audit_log(user_id);
+CREATE INDEX IF NOT EXISTS idx_ai_audit_invoked_at  ON ai_audit_log(invoked_at DESC);
+CREATE INDEX IF NOT EXISTS idx_ai_audit_success     ON ai_audit_log(success, invoked_at DESC);
+
+COMMENT ON TABLE  ai_audit_log                 IS 'AI 审计日志 + Token 用量';
+COMMENT ON COLUMN ai_audit_log.trace_id        IS 'MDC traceId';
+COMMENT ON COLUMN ai_audit_log.prompt_tokens_est IS '估算输入 token（TokenEstimator）';
+COMMENT ON COLUMN ai_audit_log.completion_tokens  IS 'LLM 响应真实 token';
+COMMENT ON COLUMN ai_audit_log.total_tokens     IS 'prompt + completion（计费核心字段）';
+
+
+-- ============================================================
+
+
 -- ============================================================
 --  七、AI 收尾校验
 -- ============================================================
@@ -454,3 +506,43 @@ COMMENT ON VIEW v_ai_health IS 'AI 启动健康检查：HNSW 索引存在 + pgve
 
 -- 期望返回 1（HNSW 索引）
 -- SELECT * FROM v_ai_health;
+
+-- ============================================================
+--  八、AI Skill 种子数据（P1 阶段）
+-- ============================================================
+--  用于开发/测试，包含 3 个常用 Skill：
+--    novel.outline    生成玄幻短剧大纲
+--    novel.chapter    生成单章内容
+--    novel.polish     文本润色
+--  所有 Skill status = ACTIVE，版本号 1。
+-- ============================================================
+
+INSERT INTO ai_skill_definition (
+    code, name, description, system_prompt,
+    enable_rag, rag_config, allow_tool_codes,
+    model_constraint, llm_params,
+    max_tool_loop, status, version,
+    created_at, updated_at, created_by, updated_by
+) VALUES
+('novel.outline', '大纲生成', '生成玄幻短剧大纲',
+ 'You are a fantasy short-drama outline expert. Genre: ${genre}. Target chapters: ${chapters}.',
+ false, '[]'::jsonb, '[]'::jsonb,
+ '[]'::jsonb, '[]'::jsonb,
+ 3, 'ACTIVE', 1,
+ NOW(), NOW(), 1, 1),
+
+('novel.chapter', '章节生成', '根据大纲生成单章',
+ 'You are a fantasy short-drama chapter writer. Outline: ${outline}. Chapter index: ${index}.',
+ false, '[]'::jsonb, '[]'::jsonb,
+ '[]'::jsonb, '[]'::jsonb,
+ 3, 'ACTIVE', 1,
+ NOW(), NOW(), 1, 1),
+
+('novel.polish', '文本润色', '润色短剧对白',
+ 'You are a short-drama dialogue polisher. Tone: ${tone}. Text: ${text}.',
+ false, '[]'::jsonb, '[]'::jsonb,
+ '[]'::jsonb, '[]'::jsonb,
+ 0, 'ACTIVE', 1,
+ NOW(), NOW(), 1, 1)
+
+ON CONFLICT (code) DO NOTHING;

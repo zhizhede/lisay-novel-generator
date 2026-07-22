@@ -24,8 +24,12 @@ public class WebConfig implements WebMvcConfigurer {
 
     @Override
     public void addCorsMappings(CorsRegistry registry) {
+        // 同时支持：
+        //   1) http://localhost:*  （前后端 dev server，常见 5173 / 8080）
+        //   2) "null"             （file:// 协议打开的本地测试 HTML —— 浏览器 Origin header 是 "null"）
+        //   3) http://127.0.0.1:* （兼容 IP 直连）
         registry.addMapping("/api/**")
-                .allowedOriginPatterns("http://localhost:*")
+                .allowedOriginPatterns("http://localhost:*", "http://127.0.0.1:*", "null")
                 .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
                 .allowedHeaders("*")
                 .exposedHeaders("Authorization")
