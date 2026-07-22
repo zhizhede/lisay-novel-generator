@@ -8,6 +8,8 @@ target/
 !.mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
 !**/src/test/**/target/
+# Maven Shade Plugin 打包后的精简 POM（自动生成）
+dependency-reduced-pom.xml
 
 # ---------- Maven 本地配置 ----------
 .mvn/jvm.config
@@ -52,6 +54,20 @@ build/
 # ---------- IDE: VS Code ----------
 .vscode/
 !.vscode/extensions.json
+
+# ---------- AI 编程助手 / 智能 IDE 数据 ----------
+# 这些是工具本地缓存 / 个人配置，每个开发者不同，不应提交
+.codebuddy/
+.codebuddy.json
+.claude/
+.cursor/
+.aider*
+.aider.chat.history.md
+.windsurf/
+.continue/
+.cody/
+*.code-workspace
+.gemini/
 
 # ---------- OS ----------
 .DS_Store
@@ -107,14 +123,47 @@ lerna-debug.log*
 *.swo
 *~
 *.orig
+# 调试用临时脚本 / 笔记（下划线前缀）—— 容易在 IDE/CI 里遗留
+#   例：_v2.txt、_foo.py、_run.cmd、_trace.sh
+_*.ps1
+_*.sh
+_*.bat
+_*.cmd
+_*.py
+_*.txt
+# 本地 yaml 备份（修改 application-local.yml 时常见）
+*.bak.yml
+*.bak.yaml
+*.yml.bak
+*.yaml.bak
+application-local.yml.bak
+application-local.yaml.bak
+# Maven 调试输出日志（mvn-tc.log / mvn-test.log 等）
+mvn-*.log
+# 调试残留日志（习惯命名，约定俗成即屏蔽）
+admin-test.log
+llm-smoke.log
+ai-call-trace.log
+skill-audit.log
 
 # ---------- 数据库 / 备份 ----------
 *.sql.gz
 *.dump
 *.bak.sql
+# PostgreSQL 数据 / 进程文件
+*.pid
+pg_wal/
+pg_stat_tmp/
 
 # ---------- 其他 ----------
 *.7z
 *.rar
 *.zip
 *.tar.gz
+
+# ---------- 规则元数据 ----------
+# Last updated: 2026-07-23
+# 维护原则：
+#   1. 默认"忽略一切可能被 IDE / 构建工具 / 助手生成的本地残留"
+#   2. 仅在白名单（!xxx.example）下保留模板文件
+#   3. 提交前 `git status --ignored` 复核无敏感文件遗漏
