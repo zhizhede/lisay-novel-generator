@@ -62,13 +62,27 @@ novel-generator/
 │   │   │   ├── NovelGeneratorApplication.java
 │   │   │   ├── common/           # 通用：JWT / RSA / Result / 异常 / 上下文 / 注解
 │   │   │   ├── config/           # WebMvc / 拦截器注册
-│   │   │   └── auth/
-│   │   │       ├── common/       # 登录请求 / 分页响应
-│   │   │       ├── shared/       # sys_refresh_token（两端共用，加 user_type 字段）
-│   │   │       ├── admin/        # Admin 侧：entity / mapper / service / controller / dto
-│   │   │       ├── client/       # Client 侧：同上（完全镜像）
-│   │   │       ├── aspect/       # @PermissionAspect / @DataScopeAspect
-│   │   │       └── interceptor/  # AuthInterceptor（按 URL 前缀 dispatch）
+│   │   │   ├── auth/
+│   │   │   │   ├── common/       # 登录请求 / 分页响应
+│   │   │   │   ├── shared/       # sys_refresh_token（两端共用，加 user_type 字段）
+│   │   │   │   ├── admin/        # Admin 侧：entity / mapper / service / controller / dto
+│   │   │   │   ├── client/       # Client 侧：同上（完全镜像）
+│   │   │   │   ├── aspect/       # @PermissionAspect / @DataScopeAspect
+│   │   │   │   └── interceptor/  # AuthInterceptor（按 URL 前缀 dispatch）
+│   │   │   └── ai/               # AI 框架（P1 新增 - 见 docs/plans/2026-07-22-ai-framework-*.md）
+│   │   │       ├── common/       # AI 常量 / 工具
+│   │   │       ├── controller/   # SkillInvokeController / SkillAdminController
+│   │   │       ├── llm/
+│   │   │       │   ├── client/   # RemoteLlmClient（LlmHttpProperties 绑定）
+│   │   │       │   ├── model/    # Message / ToolCall / LlmChatResult
+│   │   │       │   └── router/   # ModelRouter / ModelConfig / ProviderConfig
+│   │   │       ├── persistence/  # AiSkillDefinition / AuditLog（实体 + Mapper + Service）
+│   │   │       ├── security/     # InputLengthGuard（输入长度校验）
+│   │   │       └── skill/
+│   │   │           ├── context/  # ContextBuilder / TemplateRenderer / TokenEstimator
+│   │   │           ├── engine/   # SkillEngine（9 状态机）/ SkillContext / SkillExecutionException
+│   │   │           ├── model/    # SkillDefinition / SkillRequest / SkillResponse / SkillState
+│   │   │           └── registry/ # SkillRegistry / SkillRegistryInitializer
 │   │   └── resources/
 │   │       ├── application.yml
 │   │       └── db/init.sql       # 建表 + 种子数据（幂等可重跑）

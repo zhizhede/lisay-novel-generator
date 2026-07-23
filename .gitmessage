@@ -1,0 +1,72 @@
+# ============================================================
+#  Conventional Commits 提交模板
+#  关联规范：docs/plans/2026-07-22-ai-framework-p0-implementation.md §P0.7
+# ============================================================
+#
+#  格式：<type>(<scope>): <subject>
+#
+#  type 必填：
+#    feat     新功能
+#    fix      bug 修复
+#    docs     文档/注释变更
+#    refactor 重构（既不新增功能，也不修 bug）
+#    test     单测/集成测试
+#    chore    杂项（依赖、配置、.gitignore 等）
+#    perf     性能优化
+#    style    代码格式（不影响语义）
+#    ci       CI / CD 配置
+#    build    构建系统或外部依赖
+#
+#  scope 必填（模块名）：
+#    auth / common / ai / module / pom / ci / docs ...
+#
+#  subject 必填：
+#    - 中文
+#    - 动词起头（新增/修复/调整/补充...）
+#    - ≤ 50 字
+#    - 末尾无句号
+#
+# ────────────────────────────────────────────────────────────
+#  body（可选，第 2 段起，换行后空一行再写）
+# ────────────────────────────────────────────────────────────
+#    - Why：为什么做（背景 / 解决的问题）
+#    - What：改了什么（列表，每条 ≤ 1 行）
+#    - Impact：影响面（DB schema / API / 配置）
+#
+# ────────────────────────────────────────────────────────────
+#  footer（可选，最后一段）
+# ────────────────────────────────────────────────────────────
+#    Refs: #issue-id
+#    BREAKING CHANGE: <不兼容变更说明>
+#
+# ────────────────────────────────────────────────────────────
+#  铁律自检（P0 review 必须勾选；P1+ 沿用）
+# ────────────────────────────────────────────────────────────
+#  iron-law-check:
+#    [x] #1  所有失败路径使用 ResultCode + BizException
+#    [x] #2  Controller 返回 Result<T>，不直接抛 5xx
+#    [x] #3  业务表有 deleted + version 字段
+#    [x] #4  rag_config 仅在 enable_rag=TRUE 时必填
+#    [x] #5  DDL 用 CREATE TABLE IF NOT EXISTS 幂等
+#    [x] #6  异常路径用 log.warn/error，不 printStackTrace
+#    [x] #7  公开方法有 Javadoc
+#    [x] #8  单测用 AAA + Given-When-Then + AssertJ
+#    [x] #9  实体/DTO 用 @Builder + 不可变优先
+#    [x] #10 无通配 import，无 e.printStackTrace
+#    [x] #11 TODO 带 (责任人, 工单号)
+#    [x] #12 一个 Phase 一个或多个独立 commit
+#    [x] #13 README/ADR 同步更新
+#
+# ============================================================
+#  示例（提交时把 # 开头的注释整段删掉，留空提交即可）
+# ============================================================
+#  feat(ai-skill): 新增 Skill 9 状态机引擎
+#
+#  - Why：P1 核心要求，每条 Skill 调用走完整状态流转
+#  - What：
+#    - SkillEngine 状态机实现（IDLE → BIND → VALIDATE → RENDER → ...）
+#    - IllegalTransitionException 编译期安全
+#  - Impact：新增 ai/skill/engine 包；不影响 auth/common
+#
+#  iron-law-check:
+#    [x] #1 [x] #2 [x] #4 [x] #7 [x] #8 [x] #9 [x] #12 [x] #13

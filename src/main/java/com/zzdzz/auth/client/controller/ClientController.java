@@ -14,7 +14,10 @@ import com.zzdzz.common.exception.BizException;
 import com.zzdzz.common.result.Result;
 import com.zzdzz.common.result.ResultCode;
 import lombok.RequiredArgsConstructor;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Collections;
 import java.util.List;
@@ -56,7 +59,7 @@ public class ClientController {
     @GetMapping("/novels")
     @RequiresPermission("client:novel:list")
     public Result<List<String>> listMyNovels() {
-        // TODO: 接入小说业务表后，MyBatis-Plus + DataScope 会自动注入 user_id 过滤
+        // TODO(真正的折纸): 接入小说业务表后，MyBatis-Plus + DataScope 会自动注入 user_id 过滤
         return Result.success(Collections.emptyList());
     }
 
