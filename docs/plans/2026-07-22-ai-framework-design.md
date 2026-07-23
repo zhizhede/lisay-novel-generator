@@ -600,6 +600,33 @@ public class TokenUsage {
 }
 ```
 
+> ⚠️ **P1.5 决策修订（2026-07-23）**：上例 `TokenUsage` 独立值对象**未被 P1 实际实现采用**。
+> 实际落地版本（P1.1+）将 token 三字段合并到 `LlmChatResult`，见下方：
+
+```java
+// 实际落地的值对象（src/main/java/com/zzdzz/ai/llm/model/LlmChatResult.java）
+@Data
+@Builder
+public class LlmChatResult {
+    private String content;
+    private String finishReason;
+    private List<ToolCall> toolCalls;
+
+    // ---- token 计费字段（合并自 TokenUsage） ----
+    private Integer promptTokens;
+    private Integer completionTokens;
+    private Integer totalTokens;        // 由 promptTokens + completionTokens 派生
+}
+```
+
+**为什么不拆 `TokenUsage`**：
+1. **API 友好**：调用方收到 `LlmChatResult` 时一站式拿到 token，拆开反而繁琐（每次 `result.getTokens().getTotal()` 多一跳）。
+2. **审计无缝**：`AuditLog.totalTokens` 计费字段直接对应 `LlmChatResult.totalTokens`，无需中间转换。
+3. **改动面小**：5+ 文件（`LlmChatResult` / `RemoteLlmClient` / `AuditLog` / `SkillEngine` / 测试）的扩散重构，无业务收益。
+4. **演进路径**：未来如需独立 `UsageMetrics`（如多模型对比计费），P3+ 再拆。当前 P1 阶段合并更轻。
+
+**后续审计/代码审查口径**：以 `LlmChatResult` 三字段为准，原 `TokenUsage` 仅作历史示例保留。
+
 **判定成功规则**：
 
 - `errorCode == null` ⇒ 成功
