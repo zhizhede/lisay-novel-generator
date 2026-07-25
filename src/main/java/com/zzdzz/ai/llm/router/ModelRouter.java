@@ -2,9 +2,10 @@ package com.zzdzz.ai.llm.router;
 
 import com.zzdzz.ai.persistence.entity.AiModelConfigDO;
 import com.zzdzz.ai.persistence.entity.AiProviderConfigDO;
-import com.zzdzz.ai.service.AiModelConfigService;
-import com.zzdzz.ai.service.AiProviderConfigService;
+import com.zzdzz.ai.persistence.mapper.AiModelConfigMapper;
+import com.zzdzz.ai.persistence.mapper.AiProviderConfigMapper;
 import com.zzdzz.ai.common.AiConstants;
+import com.zzdzz.ai.common.ModelScope;
 import com.zzdzz.ai.llm.client.ProviderEndpoint;
 import com.zzdzz.common.exception.BizException;
 import com.zzdzz.common.result.ResultCode;
@@ -17,21 +18,33 @@ import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentSkipListSet;
 import java.util.stream.Collectors;
 
 /**
- * LLM Model 路由：DB → in-memory index，启动期由 SkillRegistryInitializer 触发 init()。
+ * LLM Model 路由：DB → in-memory index，启动期全量加载，运行时按 modelId / userId 解析。
  *
- * <p>P2-now：数据源从 yml 改为 DB（ai_provider_config / ai_model_config）。
- * 启动期 listEnabled() 全量加载；运行时只读内存。
- * <p>热重载：P2-now 不支持；改 DB 后需重启。P2-later 加 @Refresh 或 Admin trigger。
+ * <p>P2-now（2026-07-26）扩展：除原有 {@code modelIndex / providerIndex / modelsByType} 外，
+ * 增加三层用户级隔离索引：
+ * <ul>
+ *   <li>{@code idIndex}：所有有效 model 的 id → config 主索引（运行时路由唯一入口）</li>
+ *   <li>{@code userPrivateModelIndex}：userId → 私有 modelId 集合（用户私有 model 隔离）</li>
+ *   <li>{@code globalModelIdSet}：所有 GLOBAL modelId 集合（无需遍历）</li>
+ * </ul>
+ *
+ * <p>热重载：CRUD 端点改 DB 后调用 {@link #upsertModel} / {@link #removeModel} 增量更新索引；
+ * 旧的 {@code rebuild()} 仅在 admin 端"全量 reload"按钮下使用。
  *
  * <p>数据流：
  * <pre>
- *   init() → providerService.listEnabled() + modelService.listEnabled()
- *          → Entity → ProviderConfig/ModelConfig（值对象）
- *          → 三个索引：modelIndex / providerIndex / modelsByType
+ *   init() → mapper.selectAllEnabled() 全量加载
+ *          → 三个索引：idIndex / userPrivateModelIndex / globalModelIdSet
+ *          → providerIndex / modelIndex / modelsByType（兼容 P1 resolve(modelCode)）
+ *   CRUD  → upsertModel/removeModel 增量更新上述索引
+ *   路由  → resolveById(modelId, userId) 三层校验 → ProviderEndpoint
  * </pre>
  */
 @Slf4j
@@ -39,12 +52,23 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class ModelRouter {
 
-    private final AiProviderConfigService providerService;
-    private final AiModelConfigService modelService;
+    private final AiProviderConfigMapper providerMapper;
+    private final AiModelConfigMapper modelMapper;
 
+    // ──────── 原有 P1 索引（保留 resolve(modelCode) 兼容）────────
     private final Map<String, ModelConfig> modelIndex = new ConcurrentHashMap<>();
     private final Map<String, ProviderConfig> providerIndex = new ConcurrentHashMap<>();
     private final Map<ModelType, List<ModelConfig>> modelsByType = new EnumMap<>(ModelType.class);
+
+    // ──────── P2-now 用户级隔离索引（2026-07-26 新增）────────
+    /** 主索引：所有有效 model 的 id → 内存快照（运行时路由唯一入口）。 */
+    private final Map<Long, ModelConfig> idIndex = new ConcurrentHashMap<>();
+
+    /** 用户私有索引：userId → 私有 modelId 集合（按用户隔离，仅存 id 不存 VO）。 */
+    private final Map<Long, Set<Long>> userPrivateModelIndex = new ConcurrentHashMap<>();
+
+    /** 全局 modelId 集合（缓存所有 GLOBAL modelId，无需遍历全量数据）。 */
+    private final Set<Long> globalModelIdSet = new ConcurrentSkipListSet<>();
 
     /**
      * 启动期初始化。失败-软化：DB 异常或数据为空都打 WARN，不阻断应用启动。
@@ -54,25 +78,39 @@ public class ModelRouter {
     public void init() {
         try {
             rebuild();
-            log.info("[ModelRouter] DB 初始化完成: providers={}, models={}, byType={}",
-                    providerIndex.size(), modelIndex.size(), modelsByType.size());
+            log.info("[ModelRouter] DB 初始化完成: providers={}, models={}, globalModels={}, privateOwners={}",
+                    providerIndex.size(), modelIndex.size(), globalModelIdSet.size(), userPrivateModelIndex.size());
         } catch (Exception e) {
             log.error("[ModelRouter] DB 初始化失败，进入空索引态（业务调用时会 4120/4124 报错）", e);
         }
     }
 
-    /** 重建所有索引（供热重载场景调用，P2-now 仅 init 用）。 */
-    public void rebuild() {
+    /** 重建所有索引（供热重载场景调用，admin 端"全量 reload"按钮触发）。 */
+    public synchronized void rebuild() {
         modelIndex.clear();
         providerIndex.clear();
         modelsByType.clear();
+        idIndex.clear();
+        userPrivateModelIndex.clear();
+        globalModelIdSet.clear();
 
-        for (AiProviderConfigDO p : providerService.listEnabled()) {
+        for (AiProviderConfigDO p : providerMapper.selectAllEnabled()) {
             providerIndex.put(p.getProviderCode(), toProviderConfig(p));
         }
 
-        for (AiModelConfigDO m : modelService.listEnabled()) {
-            modelIndex.put(m.getModelCode(), toModelConfig(m));
+        for (AiModelConfigDO m : modelMapper.selectAllEnabled()) {
+            ModelConfig cfg = toModelConfig(m);
+            modelIndex.put(m.getModelCode(), cfg);
+            idIndex.put(m.getId(), cfg);
+            ModelScope scope = ModelScope.fromCode(m.getScopeType());
+            if (scope == ModelScope.GLOBAL) {
+                globalModelIdSet.add(m.getId());
+            } else {
+                userPrivateModelIndex
+                        .computeIfAbsent(m.getOwnerUserId() == null ? 0L : m.getOwnerUserId(),
+                                k -> ConcurrentHashMap.newKeySet())
+                        .add(m.getId());
+            }
         }
 
         for (ModelType t : ModelType.values()) {
@@ -112,9 +150,189 @@ public class ModelRouter {
         return c;
     }
 
+    // ============ 增量更新 API（P2-now CRUD 端点用）============
+
+    /**
+     * 单条 upsert：DB 写入后调用本方法更新内存索引。
+     * <p>不做 DB 写——调用方负责事务一致性。
+     *
+     * @param model 已包含 DB 完整字段（含 id / scopeType / ownerUserId / status）
+     */
+    public synchronized void upsertModel(AiModelConfigDO model) {
+        if (model == null || model.getId() == null) {
+            throw new IllegalArgumentException("upsertModel 要求 model.id 非空");
+        }
+        // 1) 取出旧值（如果有），若 scope/owner 变化则从旧维度索引移除
+        ModelConfig oldCfg = idIndex.get(model.getId());
+        Long oldId = model.getId();
+        ModelScope oldScope = oldCfg == null ? null : inferScopeFromOldConfig(oldCfg, oldId);
+
+        ModelConfig cfg = toModelConfig(model);
+        modelIndex.put(model.getModelCode(), cfg);
+        idIndex.put(oldId, cfg);
+
+        // 2) 新维度索引注册
+        ModelScope newScope = ModelScope.fromCode(model.getScopeType());
+        if (newScope == ModelScope.GLOBAL) {
+            globalModelIdSet.add(oldId);
+            // 若是 USER → GLOBAL 迁移，从私有索引移除
+            if (oldScope == ModelScope.USER) {
+                Long oldOwner = findOwnerByModelIdInOldState(oldId);
+                if (oldOwner != null) {
+                    removeFromUserPrivateIndex(oldOwner, oldId);
+                }
+            }
+        } else {
+            Long owner = model.getOwnerUserId() == null ? 0L : model.getOwnerUserId();
+            userPrivateModelIndex
+                    .computeIfAbsent(owner, k -> ConcurrentHashMap.newKeySet())
+                    .add(oldId);
+            // 若是 GLOBAL → USER 迁移，从 globalModelIdSet 移除
+            if (oldScope == ModelScope.GLOBAL) {
+                globalModelIdSet.remove(oldId);
+            }
+        }
+
+        // 3) modelsByType 重建（涉及 priority 变化）
+        for (ModelType t : ModelType.values()) {
+            List<ModelConfig> sorted = idIndex.values().stream()
+                    .filter(c -> c.getType() == t)
+                    .filter(ModelConfig::isEnabled)
+                    .sorted(Comparator.comparingInt(ModelConfig::getPriority))
+                    .collect(Collectors.toList());
+            modelsByType.put(t, sorted);
+        }
+        log.debug("[ModelRouter] upsertModel id={} scope={} owner={} ok",
+                model.getId(), newScope, model.getOwnerUserId());
+    }
+
+    /** 单条 remove（软删除后调用）。 */
+    public synchronized void removeModel(Long modelId) {
+        if (modelId == null) {
+            return;
+        }
+        ModelConfig cfg = idIndex.remove(modelId);
+        if (cfg == null) {
+            return;
+        }
+        modelIndex.remove(cfg.getCode(), cfg);
+        globalModelIdSet.remove(modelId);
+        // 用户私有索引移除（遍历一次 Map 找到持有方）
+        userPrivateModelIndex.forEach((owner, ids) -> {
+            if (ids.remove(modelId)) {
+                // Set 为空则释放 key
+            }
+        });
+        userPrivateModelIndex.entrySet().removeIf(e -> e.getValue().isEmpty());
+
+        // 重建 modelsByType
+        for (ModelType t : ModelType.values()) {
+            List<ModelConfig> sorted = idIndex.values().stream()
+                    .filter(c -> c.getType() == t)
+                    .filter(ModelConfig::isEnabled)
+                    .sorted(Comparator.comparingInt(ModelConfig::getPriority))
+                    .collect(Collectors.toList());
+            modelsByType.put(t, sorted);
+        }
+        log.debug("[ModelRouter] removeModel id={} ok", modelId);
+    }
+
+    /**
+     * 单条 Provider upsert（P2-now 暂未做 Provider 增量更新，保留入口）。
+     * <p>当前使用方式：CRUD 后调用 {@link #rebuild()} 全量重建；后续可优化为增量。
+     */
+    public void upsertProvider(AiProviderConfigDO provider) {
+        // 简单实现：触发重建
+        rebuild();
+    }
+
+    /** 辅助：根据旧 cfg + id 反查 scope（仅在 upsertModel 内部用，避免引入第二份元数据）。 */
+    private ModelScope inferScopeFromOldConfig(ModelConfig cfg, Long modelId) {
+        if (globalModelIdSet.contains(modelId)) {
+            return ModelScope.GLOBAL;
+        }
+        for (Set<Long> ids : userPrivateModelIndex.values()) {
+            if (ids.contains(modelId)) {
+                return ModelScope.USER;
+            }
+        }
+        return null;
+    }
+
+    /** 辅助：从 userPrivateModelIndex 中找 modelId 的归属 owner。 */
+    private Long findOwnerByModelIdInOldState(Long modelId) {
+        for (Map.Entry<Long, Set<Long>> e : userPrivateModelIndex.entrySet()) {
+            if (e.getValue().contains(modelId)) {
+                return e.getKey();
+            }
+        }
+        return null;
+    }
+
+    private void removeFromUserPrivateIndex(Long owner, Long modelId) {
+        Set<Long> ids = userPrivateModelIndex.get(owner);
+        if (ids != null) {
+            ids.remove(modelId);
+            if (ids.isEmpty()) {
+                userPrivateModelIndex.remove(owner);
+            }
+        }
+    }
+
     // ============ 查询 API（运行时只读）============
 
-    /** 按 modelCode 解析出 provider + endpoint；找不到抛 4124。 */
+    /**
+     * 按 modelId + userId 解析出 provider + endpoint（推荐入口，P2-now 默认）。
+     *
+     * <p>三层校验：
+     * <ol>
+     *   <li>modelId 是否存在 + 未禁用</li>
+     *   <li>GLOBAL：所有用户可调；USER：owner_user_id 必须等于传入 userId</li>
+     *   <li>所属 Provider 必须存在且未禁用</li>
+     * </ol>
+     *
+     * @param modelId 目标 Model 主键（避免 code 在 GLOBAL/USER 间冲突）
+     * @param userId  当前登录用户 ID（admin 调用时传 0 即可，仅 GLOBAL 路由可放行）
+     */
+    public ProviderEndpoint resolveById(Long modelId, Long userId) {
+        if (modelId == null) {
+            throw new BizException(ResultCode.AI_MODEL_NOT_FOUND, "modelId 不能为空");
+        }
+        ModelConfig model = idIndex.get(modelId);
+        if (model == null) {
+            throw new BizException(ResultCode.AI_MODEL_NOT_FOUND, "Model 不存在或已禁用: id=" + modelId);
+        }
+
+        // 校验 scope
+        boolean isGlobal = globalModelIdSet.contains(modelId);
+        if (!isGlobal) {
+            // USER 私有：必须 owner 匹配
+            Long owner = findOwnerByModelIdInOldState(modelId);
+            if (owner == null || userId == null || !owner.equals(userId)) {
+                throw new BizException(ResultCode.AI_CONFIG_MODEL_PRIVATE_FORBIDDEN,
+                        "无权访问该用户私有 Model: id=" + modelId);
+            }
+        }
+
+        ProviderConfig provider = providerIndex.get(model.getProvider());
+        if (provider == null) {
+            throw new BizException(ResultCode.AI_PROVIDER_NOT_FOUND,
+                    "Provider 不存在或未启用: " + model.getProvider()
+                            + "（被 Model " + model.getCode() + " 引用）");
+        }
+        return ProviderEndpoint.builder()
+                .providerCode(provider.getCode())
+                .baseUrl(provider.getBaseUrl())
+                .apiKey(provider.getApiKey())
+                .modelCode(model.getCode())
+                .timeoutMillis(provider.getTimeoutMillis())
+                .build();
+    }
+
+    /**
+     * 按 modelCode 解析（P1 兼容入口，P2-now 仍保留）。
+     * <p>仅用于全局 model；USER 私有 model 必须用 {@link #resolveById(Long, Long)}。
+     */
     public ProviderEndpoint resolve(String modelCode) {
         ModelConfig model = findByCode(modelCode);
         if (model == null) {
@@ -151,11 +369,13 @@ public class ModelRouter {
      * <p>查 DB（不走内存索引），保证改 DB 后立即生效（不需要 rebuild）。
      */
     public String getDefaultModel() {
-        return modelService.findDefaultByType(ModelType.CHAT)
-                .map(AiModelConfigDO::getModelCode)
-                .orElseThrow(() -> new BizException(
-                        ResultCode.AI_CONFIG_MISSING_DEFAULT_MODEL,
-                        "默认 CHAT 模型未配置（ai_model_config.is_default=1 行缺失）"));
+        AiModelConfigDO defaultModel = modelMapper.selectDefaultByType(ModelType.CHAT.name());
+        if (defaultModel == null) {
+            throw new BizException(
+                    ResultCode.AI_CONFIG_MISSING_DEFAULT_MODEL,
+                    "默认 CHAT 模型未配置（ai_model_config.is_default=1 行缺失）");
+        }
+        return defaultModel.getModelCode();
     }
 
     /** 列出所有启用的 Model（运行时调试 / Admin 端点用）。 */
@@ -172,5 +392,25 @@ public class ModelRouter {
             return null;
         }
         return modelIndex.get(modelCode);
+    }
+
+    // ============ 运行时观察（admin 调试用）============
+
+    public int globalModelCount() {
+        return globalModelIdSet.size();
+    }
+
+    public int privateOwnerCount() {
+        return userPrivateModelIndex.size();
+    }
+
+    public Set<Long> globalModelIds() {
+        return Set.copyOf(globalModelIdSet);
+    }
+
+    public Set<Long> privateModelIdsOf(Long ownerUserId) {
+        return Optional.ofNullable(userPrivateModelIndex.get(ownerUserId))
+                .map(Set::copyOf)
+                .orElseGet(Set::of);
     }
 }

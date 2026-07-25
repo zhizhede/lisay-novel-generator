@@ -16,8 +16,12 @@ import lombok.Setter;
  * <pre>
  *   id / providerCode / baseUrl / apiKey / defaultModel /
  *   timeoutMillis / status / remark /
+ *   scopeType / ownerUserId /
  *   createTime / updateTime / deleted / createdBy / updatedBy
  * </pre>
+ *
+ * <p>P2-now 扩展（2026-07-26）：新增 {@code scopeType} / {@code ownerUserId}
+ * 用于支持「用户级私有 Provider」，详见 {@code init-71-ai-user-scope.sql}。
  *
  * <p>5 个公共字段（{@code createTime / updateTime / deleted / createdBy / updatedBy}）
  * 由 {@link BaseAuditEntity} 承载，本类不重复声明。
@@ -44,7 +48,16 @@ public class AiProviderConfigDO extends BaseAuditEntity {
     private Integer timeoutMillis;
 
     /** status 字段不进基类，子类按业务声明（语义：1=启用 0=禁用） */
-    private Short status;
+    private Integer status;
 
     private String remark;
+
+    // ──────── P2-now 用户级隔离字段（2026-07-26 新增）────────
+    // scopeType：0=全局（GLOBAL） 1=用户私有（USER），见 ModelScope
+    // ownerUserId：GLOBAL 固定 0；USER=sys_client_user.id
+    // DB 列：init-71-ai-user-scope.sql
+    // 枚举映射：com.zzdzz.ai.common.ModelScope
+
+    private Integer scopeType;
+    private Long ownerUserId;
 }
