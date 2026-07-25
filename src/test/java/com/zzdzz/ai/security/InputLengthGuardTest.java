@@ -1,6 +1,6 @@
 package com.zzdzz.ai.security;
 
-import com.zzdzz.ai.controller.InvokeRequest;
+import com.zzdzz.ai.api.form.InvokeRequest;
 import com.zzdzz.common.exception.BizException;
 import com.zzdzz.common.result.ResultCode;
 import org.junit.jupiter.api.DisplayName;

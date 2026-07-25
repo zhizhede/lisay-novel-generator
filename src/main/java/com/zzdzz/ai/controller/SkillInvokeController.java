@@ -1,5 +1,7 @@
 package com.zzdzz.ai.controller;
 
+import com.zzdzz.ai.api.form.InvokeRequest;
+import com.zzdzz.ai.api.vo.InvokeResponse;
 import com.zzdzz.ai.common.AiConstants;
 import com.zzdzz.ai.security.InputLengthGuard;
 import com.zzdzz.ai.skill.engine.SkillEngine;

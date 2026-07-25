@@ -16,6 +16,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
 
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -82,7 +83,7 @@ class SkillInvokeControllerTest {
                         .usedModel("gpt-4o-mini")
                         .skillCode("novel.outline")
                         .latencyMillis(123L)
-                        .invokedAt(LocalDateTime.now())
+                        .invokedAt(OffsetDateTime.now())
                         .build());
 
         Map<String, Object> body = new HashMap<>();
