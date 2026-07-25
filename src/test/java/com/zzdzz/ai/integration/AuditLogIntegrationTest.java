@@ -4,8 +4,8 @@ import com.zzdzz.ai.llm.client.LlmClient;
 import com.zzdzz.ai.llm.model.LlmChatRequest;
 import com.zzdzz.ai.llm.model.LlmChatResult;
 import com.zzdzz.ai.llm.model.Message;
-import com.zzdzz.ai.persistence.AuditLog;
-import com.zzdzz.ai.persistence.AuditLogService;
+import com.zzdzz.ai.persistence.entity.AuditLogDO;
+import com.zzdzz.ai.service.AuditLogService;
 import com.zzdzz.ai.skill.engine.SkillEngine;
 import com.zzdzz.ai.skill.model.SkillRequest;
 import com.zzdzz.ai.skill.model.SkillResponse;
@@ -71,10 +71,10 @@ class AuditLogIntegrationTest {
         SkillResponse resp = engine.invoke(sampleReq("novel.outline"));
         assertThat(resp.isSuccess()).isTrue();
 
-        List<AuditLog> logs = auditService.findByTraceId(resp.getTraceId());
+        List<AuditLogDO> logs = auditService.findByTraceId(resp.getTraceId());
         assertThat(logs).as("应找到与 traceId 关联的审计行").isNotEmpty();
 
-        AuditLog a = logs.get(0);
+        AuditLogDO a = logs.get(0);
         assertThat(a.getSuccess()).isTrue();
         assertThat(a.getSkillCode()).isEqualTo("novel.outline");
         assertThat(a.getUserId()).isEqualTo(99L);
@@ -99,9 +99,9 @@ class AuditLogIntegrationTest {
         SkillResponse resp = engine.invoke(req);
         assertThat(resp.isSuccess()).isFalse();
 
-        List<AuditLog> logs = auditService.findByTraceId(traceId);
+        List<AuditLogDO> logs = auditService.findByTraceId(traceId);
         assertThat(logs).as("失败调用也写审计").hasSize(1);
-        AuditLog a = logs.get(0);
+        AuditLogDO a = logs.get(0);
         assertThat(a.getSuccess()).isFalse();
         assertThat(a.getErrorCode()).isEqualTo(resp.getErrorCode());
         assertThat(a.getErrorMessage()).isNotBlank();
@@ -114,9 +114,9 @@ class AuditLogIntegrationTest {
         when(llmClient.chat(any(), any())).thenReturn(mockedLlmResult());
         engine.invoke(sampleReq("novel.chapter"));
 
-        List<AuditLog> logs = auditService.findRecentBySkill("novel.chapter", 5);
+        List<AuditLogDO> logs = auditService.findRecentBySkill("novel.chapter", 5);
         assertThat(logs).isNotEmpty();
-        for (AuditLog a : logs) {
+        for (AuditLogDO a : logs) {
             assertThat(a.getSkillCode()).isEqualTo("novel.chapter");
             assertThat(a.getInvokedAt()).isNotNull();
         }

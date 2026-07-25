@@ -1,10 +1,10 @@
 package com.zzdzz.ai.controller;
 
 import com.zzdzz.ai.common.AiModuleInfo;
-import com.zzdzz.ai.persistence.AiSkillDefinition;
-import com.zzdzz.ai.persistence.AiSkillDefinitionService;
-import com.zzdzz.ai.persistence.AuditLog;
-import com.zzdzz.ai.persistence.AuditLogService;
+import com.zzdzz.ai.persistence.entity.AiSkillDefinitionDO;
+import com.zzdzz.ai.persistence.entity.AuditLogDO;
+import com.zzdzz.ai.service.AiSkillDefinitionService;
+import com.zzdzz.ai.service.AuditLogService;
 import com.zzdzz.ai.skill.model.SkillDefinition;
 import com.zzdzz.ai.skill.registry.SkillRegistry;
 import com.zzdzz.common.exception.BizException;
@@ -55,7 +55,7 @@ public class SkillAdminController {
     @GetMapping("/health")
     public Result<Map<String, Object>> health() {
         return Result.success(Map.of(
-                "module", "novel-generator-ai",
+                "module", "lisay-govel-generator-ai",
                 "phase", "P1",
                 "loadedSkills", registry.size(),
                 "auditBackend", "postgres"));
@@ -71,8 +71,8 @@ public class SkillAdminController {
      * Skill 详情（DB 直读，不走缓存）。用于 Admin 编辑回显。
      */
     @GetMapping("/{code}")
-    public Result<AiSkillDefinition> getByCode(@PathVariable String code) {
-        AiSkillDefinition def = skillService.findByCode(code)
+    public Result<AiSkillDefinitionDO> getByCode(@PathVariable String code) {
+        AiSkillDefinitionDO def = skillService.findByCode(code)
                 .orElseThrow(() -> new BizException(
                         ResultCode.AI_CONFIG_SKILL_NOT_FOUND,
                         "Skill 不存在: " + code));
@@ -85,8 +85,8 @@ public class SkillAdminController {
      * <p>更新后自动触发单条 reload，无需重启。
      */
     @PutMapping("/{code}")
-    public Result<Boolean> update(@PathVariable String code,
-                                   @RequestBody AiSkillDefinition body) {
+public Result<Boolean> update(@PathVariable String code,
+                                  @RequestBody AiSkillDefinitionDO body) {
         // 防御：防止前端传不同 code
         if (body.getCode() != null && !body.getCode().equals(code)) {
             throw new BizException(ResultCode.AI_INPUT_INVALID_CHARSET,
@@ -124,7 +124,7 @@ public class SkillAdminController {
      * 按 Skill code 查最近 N 条审计（Admin 后台频次分析）。
      */
     @GetMapping("/audit/recent")
-    public Result<List<AuditLog>> recent(@RequestParam String skillCode,
+    public Result<List<AuditLogDO>> recent(@RequestParam String skillCode,
                                           @RequestParam(defaultValue = "20") int limit) {
         return Result.success(auditService.findRecentBySkill(skillCode, limit));
     }
@@ -133,7 +133,7 @@ public class SkillAdminController {
      * 按 traceId 查所有审计（跨子调用串联，调试用）。
      */
     @GetMapping("/audit/{traceId}")
-    public Result<List<AuditLog>> byTrace(@PathVariable String traceId) {
+    public Result<List<AuditLogDO>> byTrace(@PathVariable String traceId) {
         return Result.success(auditService.findByTraceId(traceId));
     }
 

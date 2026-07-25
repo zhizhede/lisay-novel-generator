@@ -39,13 +39,21 @@ public final class AiConstants {
     /** Skill 默认 code（无 skill code 时的兜底） */
     public static final String DEFAULT_SKILL_CODE = "general_chat";
 
-    /** Skill 状态 */
+    /** Skill 状态（业务值对象 SkillDefinition 的 String 表示，与 DB SMALLINT 1/0 对应） */
     public static final String SKILL_STATUS_ACTIVE = "ACTIVE";
     public static final String SKILL_STATUS_DISABLED = "DISABLED";
 
-    /** Model 状态 */
+    /** Skill DB 状态数值（与 ai_skill_definition.status SMALLINT 0/1 对齐，Entity 用 Short） */
+    public static final short SKILL_STATUS_ACTIVE_NUMERIC = 1;
+    public static final short SKILL_STATUS_DISABLED_NUMERIC = 0;
+
+    /** Model 状态（业务值对象 ModelConfig 的 String 表示） */
     public static final String MODEL_STATUS_ENABLED = "ENABLED";
     public static final String MODEL_STATUS_DISABLED = "DISABLED";
+
+    /** Model DB 状态数值（与 ai_model_config.status SMALLINT 0/1 对齐） */
+    public static final short MODEL_STATUS_ENABLED_NUMERIC = 1;
+    public static final short MODEL_STATUS_DISABLED_NUMERIC = 0;
 
     /** MDC traceId key（与项目其他模块的 logging.pattern 一致） */
     public static final String MDC_TRACE_ID = "traceId";

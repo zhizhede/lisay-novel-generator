@@ -1,4 +1,4 @@
-# Novel Generator
+# Lisay Govel Generator
 
 一个 **轻量级认证框架** 演示项目：
 
@@ -54,7 +54,7 @@
 ## 目录结构
 
 ```
-novel-generator/
+lisay-govel-generator/
 ├── pom.xml                       # Maven 配置（Spring Boot 父工程）
 ├── src/
 │   ├── main/

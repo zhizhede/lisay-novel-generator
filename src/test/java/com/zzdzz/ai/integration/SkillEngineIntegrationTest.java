@@ -3,7 +3,7 @@ package com.zzdzz.ai.integration;
 import com.zzdzz.ai.common.AiConstants;
 import com.zzdzz.ai.llm.client.LlmClient;
 import com.zzdzz.ai.llm.model.LlmChatResult;
-import com.zzdzz.ai.persistence.AiSkillDefinitionService;
+import com.zzdzz.ai.service.AiSkillDefinitionService;
 import com.zzdzz.ai.skill.engine.SkillEngine;
 import com.zzdzz.ai.skill.model.SkillRequest;
 import com.zzdzz.ai.skill.model.SkillResponse;

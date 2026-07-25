@@ -1,20 +1,21 @@
 package com.zzdzz.ai.skill.engine;
 
+import com.zzdzz.ai.common.AiConstants;
 import com.zzdzz.ai.llm.client.LlmClient;
 import com.zzdzz.ai.llm.client.ProviderEndpoint;
 import com.zzdzz.ai.llm.model.LlmChatRequest;
 import com.zzdzz.ai.llm.model.LlmChatResult;
-import com.zzdzz.ai.llm.router.ModelConfig;
 import com.zzdzz.ai.llm.router.ModelRouter;
-import com.zzdzz.ai.llm.router.ModelType;
-import com.zzdzz.ai.llm.router.ProviderConfig;
+import com.zzdzz.ai.persistence.entity.AiModelConfigDO;
+import com.zzdzz.ai.persistence.entity.AiProviderConfigDO;
+import com.zzdzz.ai.service.AiModelConfigService;
+import com.zzdzz.ai.service.AiProviderConfigService;
 import com.zzdzz.ai.skill.context.ContextBuilder;
 import com.zzdzz.ai.skill.model.SkillDefinition;
 import com.zzdzz.ai.skill.model.SkillRequest;
 import com.zzdzz.ai.skill.model.SkillResponse;
 import com.zzdzz.ai.skill.registry.SkillRegistry;
-import com.zzdzz.ai.llm.router.AiYamlProperties;
-import com.zzdzz.ai.persistence.AuditLogService;
+import com.zzdzz.ai.service.AuditLogService;
 import com.zzdzz.common.exception.BizException;
 import com.zzdzz.common.result.ResultCode;
 import org.junit.jupiter.api.DisplayName;
@@ -68,23 +69,29 @@ class SkillEngineTest {
     }
 
     private ModelRouter router() {
-        AiYamlProperties props = new AiYamlProperties();
-        props.getModels().setDefaultModel("gpt-4o-mini");
-        ModelConfig m = new ModelConfig();
-        m.setCode("gpt-4o-mini");
-        m.setProvider("openai");
-        m.setType(ModelType.CHAT);
-        m.setEnabled(true);
-        m.setPriority(10);
-        props.getModels().setList(List.of(m));
-        ProviderConfig p = new ProviderConfig();
-        p.setCode("openai");
+        AiProviderConfigService providerService = mock(AiProviderConfigService.class);
+        AiModelConfigService modelService = mock(AiModelConfigService.class);
+
+        AiProviderConfigDO p = new AiProviderConfigDO();
+        p.setProviderCode("openai");
         p.setBaseUrl("https://api.openai.com/v1");
         p.setApiKey("test-key");
         p.setDefaultModel("gpt-4o-mini");
         p.setTimeoutMillis(60000);
-        props.getProviders().setList(List.of(p));
-        ModelRouter r = new ModelRouter(props);
+        p.setStatus(AiConstants.MODEL_STATUS_ENABLED_NUMERIC);
+
+        AiModelConfigDO m = new AiModelConfigDO();
+        m.setModelCode("gpt-4o-mini");
+        m.setProviderCode("openai");
+        m.setModelType("CHAT");
+        m.setMaxTokens(4096);
+        m.setPriority(10);
+        m.setStatus(AiConstants.MODEL_STATUS_ENABLED_NUMERIC);
+
+        when(providerService.listEnabled()).thenReturn(List.of(p));
+        when(modelService.listEnabled()).thenReturn(List.of(m));
+
+        ModelRouter r = new ModelRouter(providerService, modelService);
         r.init();
         return r;
     }

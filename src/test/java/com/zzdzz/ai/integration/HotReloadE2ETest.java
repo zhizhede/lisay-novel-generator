@@ -1,7 +1,8 @@
 package com.zzdzz.ai.integration;
 
-import com.zzdzz.ai.persistence.AiSkillDefinition;
-import com.zzdzz.ai.persistence.AiSkillDefinitionService;
+import com.zzdzz.ai.common.AiConstants;
+import com.zzdzz.ai.persistence.entity.AiSkillDefinitionDO;
+import com.zzdzz.ai.service.AiSkillDefinitionService;
 import com.zzdzz.ai.skill.model.SkillDefinition;
 import com.zzdzz.ai.skill.registry.SkillRegistry;
 import org.junit.jupiter.api.DisplayName;
@@ -55,7 +56,7 @@ class HotReloadE2ETest {
         assertThat(registry.getRequired("test.reload").getVersion()).isEqualTo(1);
 
         // 2. 真实 DB update（用真 Service）
-        AiSkillDefinition def = service.findByCode("test.reload").orElseThrow();
+        AiSkillDefinitionDO def = service.findByCode("test.reload").orElseThrow();
         def.setVersion(99);
         service.updateByCodeSafe(def);
 
@@ -74,8 +75,8 @@ class HotReloadE2ETest {
         assertThat(registry.size()).isGreaterThanOrEqualTo(9);
 
         // 真实 DB 改 DISABLED
-        AiSkillDefinition def = service.findByCode("test.disabled").orElseThrow();
-        def.setStatus("DISABLED");
+        AiSkillDefinitionDO def = service.findByCode("test.disabled").orElseThrow();
+        def.setStatus(AiConstants.SKILL_STATUS_DISABLED_NUMERIC);
         def.setVersion(2);
         service.updateByCodeSafe(def);
 
@@ -108,7 +109,7 @@ class HotReloadE2ETest {
         assertThat(registry.getRequired("test.prompt").getSystemPrompt()).isEqualTo("p");
 
         // 真实 DB 修改 prompt
-        AiSkillDefinition def = service.findByCode("test.prompt").orElseThrow();
+        AiSkillDefinitionDO def = service.findByCode("test.prompt").orElseThrow();
         def.setSystemPrompt("New Prompt via real DB");
         def.setVersion(2);
         service.updateByCodeSafe(def);

@@ -1,6 +1,6 @@
 package com.zzdzz.ai.integration;
 
-import com.zzdzz.ai.controller.InvokeRequest;
+import com.zzdzz.ai.api.form.InvokeRequest;
 import com.zzdzz.ai.llm.client.LlmClient;
 import com.zzdzz.ai.llm.model.LlmChatResult;
 import com.zzdzz.ai.skill.registry.SkillRegistry;

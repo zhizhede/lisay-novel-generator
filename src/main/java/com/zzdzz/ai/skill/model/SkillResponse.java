@@ -3,7 +3,7 @@ package com.zzdzz.ai.skill.model;
 import lombok.Builder;
 import lombok.Value;
 
-import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 
 /**
  * Skill 调用响应（统一出参）。
@@ -44,7 +44,7 @@ public class SkillResponse {
     long latencyMillis;
 
     /** 调用时间 */
-    LocalDateTime invokedAt;
+    OffsetDateTime invokedAt;
 
     /** MDC traceId（贯穿一次调用） */
     String traceId;

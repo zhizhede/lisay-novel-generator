@@ -10,7 +10,7 @@ public final class AiModuleInfo {
 
     private AiModuleInfo() {}
 
-    public static final String MODULE_NAME = "novel-generator-ai";
+    public static final String MODULE_NAME = "lisay-govel-generator-ai";
     public static final String MODULE_VERSION = "P1.0.0";
     public static final String MODULE_PHASE = "P1-SkillEngine";
 }

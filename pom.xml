@@ -12,9 +12,9 @@
     </parent>
 
     <groupId>com.zzdzz</groupId>
-    <artifactId>novel-generator</artifactId>
+    <artifactId>lisay-govel-generator</artifactId>
     <version>1.0-SNAPSHOT</version>
-    <name>novel-generator</name>
+    <name>lisay-govel-generator</name>
     <description>小说生成器后端</description>
 
     <properties>
@@ -137,7 +137,7 @@
     </dependencies>
 
     <build>
-        <finalName>novel-generator</finalName>
+        <finalName>lisay-govel-generator</finalName>
         <plugins>
             <plugin>
                 <groupId>org.springframework.boot</groupId>

@@ -391,7 +391,7 @@ class LlmConnectivitySmokeTest {
         props.setConnectTimeoutMillis(5_000);
         props.setReadTimeoutMillis(30_000);
         props.setMaxRetries(1);   // 重试 1 次平衡速度与可靠性
-        props.setUserAgent("novel-generator-connectivity-test/1.0");
+        props.setUserAgent("lisay-govel-generator-connectivity-test/1.0");
         return new RemoteLlmClient(props, new ObjectMapper());
     }
 

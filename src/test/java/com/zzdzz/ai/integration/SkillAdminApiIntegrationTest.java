@@ -3,8 +3,8 @@ package com.zzdzz.ai.integration;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.zzdzz.ai.llm.client.LlmClient;
-import com.zzdzz.ai.persistence.AiSkillDefinition;
-import com.zzdzz.ai.persistence.AiSkillDefinitionService;
+import com.zzdzz.ai.persistence.entity.AiSkillDefinitionDO;
+import com.zzdzz.ai.service.AiSkillDefinitionService;
 import com.zzdzz.ai.skill.registry.SkillRegistry;
 import com.zzdzz.common.context.UserContext;
 import com.zzdzz.common.jwt.JwtUtil;
@@ -162,7 +162,7 @@ class SkillAdminApiIntegrationTest {
                 + "\"systemPrompt\":\"" + newPrompt + "\","
                 + "\"name\":\"Updated Name\","
                 + "\"description\":\"Updated desc\","
-                + "\"status\":\"ACTIVE\","
+                + "\"status\":1,"
                 + "\"version\":99,"
                 + "\"maxToolLoop\":3,"
                 + "\"enableRag\":false"
@@ -178,7 +178,7 @@ class SkillAdminApiIntegrationTest {
                 .isIn(200, 204);
 
         // DB 真改了？
-        AiSkillDefinition def = skillService.findByCode(code).orElseThrow();
+        AiSkillDefinitionDO def = skillService.findByCode(code).orElseThrow();
         assertThat(def.getSystemPrompt())
                 .as("DB 中 systemPrompt 应已更新")
                 .startsWith("Updated prompt for test ");

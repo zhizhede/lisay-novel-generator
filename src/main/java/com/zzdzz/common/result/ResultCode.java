@@ -87,7 +87,15 @@ public enum ResultCode {
     AI_INPUT_INVALID_CHARSET(4331, "输入含非法字符集"),
     AI_INPUT_EMPTY(4332, "输入为空"),
     AI_INPUT_TOO_MANY_VARS(4333, "模板变量过多"),
-    AI_RUNTIME_UNEXPECTED(4340, "AI 运行时出现未预期异常");
+    AI_RUNTIME_UNEXPECTED(4340, "AI 运行时出现未预期异常"),
+
+    // ★★★ P2 增量：配置类 DB 化（2026-07-24）
+    //   4121 / 4122 留空，P2.5 加密时填入 API_KEY_DECRYPT_FAIL / ENCRYPT_FAIL
+    AI_PROVIDER_NOT_FOUND(4120, "Provider 不存在或未启用"),
+    AI_PROVIDER_DUPLICATE_CODE(4123, "Provider code 已存在"),
+    AI_MODEL_NOT_FOUND(4124, "Model 不存在或未启用"),
+    AI_MODEL_DUPLICATE_CODE(4125, "Model code 已存在"),
+    AI_MODEL_PROVIDER_MISMATCH(4126, "Model 引用了不存在的 Provider");
 
     private final int code;
     private final String message;

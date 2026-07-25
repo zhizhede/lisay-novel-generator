@@ -1,8 +1,8 @@
 package com.zzdzz.ai.skill.registry;
 
 import com.zzdzz.ai.common.AiConstants;
-import com.zzdzz.ai.persistence.AiSkillDefinition;
-import com.zzdzz.ai.persistence.AiSkillDefinitionService;
+import com.zzdzz.ai.persistence.entity.AiSkillDefinitionDO;
+import com.zzdzz.ai.service.AiSkillDefinitionService;
 import com.zzdzz.ai.skill.model.SkillDefinition;
 import com.zzdzz.common.exception.BizException;
 import com.zzdzz.common.result.ResultCode;
@@ -42,9 +42,9 @@ public class SkillRegistry {
      * 启动期全量加载（来自 SkillRegistryInitializer）。
      */
     public void reloadAll() {
-        List<AiSkillDefinition> active = db.listActive();
+        List<AiSkillDefinitionDO> active = db.listActive();
         Map<String, SkillDefinition> next = new ConcurrentHashMap<>();
-        for (AiSkillDefinition po : active) {
+        for (AiSkillDefinitionDO po : active) {
             SkillDefinition def = toSkillDefinition(po);
             next.put(def.getCode(), def);
         }
@@ -62,14 +62,15 @@ public class SkillRegistry {
      * @return true=已 reload，false=DB 中找不到（视为禁用）
      */
     public boolean reload(String code) {
-        Optional<AiSkillDefinition> po = db.findByCode(code);
+        Optional<AiSkillDefinitionDO> po = db.findByCode(code);
         if (po.isEmpty()) {
             cache.remove(code);
             log.warn("[SkillRegistry] 单条 reload: code={} 在 DB 中不存在，已从缓存移除", code);
             return false;
         }
-        AiSkillDefinition entity = po.get();
-        if (!AiConstants.SKILL_STATUS_ACTIVE.equals(entity.getStatus())) {
+        AiSkillDefinitionDO entity = po.get();
+        if (entity.getStatus() == null
+                || entity.getStatus() != AiConstants.SKILL_STATUS_ACTIVE_NUMERIC) {
             cache.remove(code);
             log.info("[SkillRegistry] 单条 reload: code={} 状态为 {}，已从缓存移除",
                     code, entity.getStatus());
@@ -93,8 +94,10 @@ public class SkillRegistry {
         SkillDefinition def = cache.get(code);
         if (def == null) {
             // cache miss 时兜底查 DB（应对热加载场景）
-            Optional<AiSkillDefinition> po = db.findByCode(code);
-            if (po.isPresent() && AiConstants.SKILL_STATUS_ACTIVE.equals(po.get().getStatus())) {
+            Optional<AiSkillDefinitionDO> po = db.findByCode(code);
+            if (po.isPresent()
+                    && po.get().getStatus() != null
+                    && po.get().getStatus() == AiConstants.SKILL_STATUS_ACTIVE_NUMERIC) {
                 def = toSkillDefinition(po.get());
                 cache.put(code, def);
             } else {
@@ -128,7 +131,13 @@ public class SkillRegistry {
     // 内部
     // ─────────────────────────────────────────────────────────────
 
-    private SkillDefinition toSkillDefinition(AiSkillDefinition po) {
+    private SkillDefinition toSkillDefinition(AiSkillDefinitionDO po) {
+        // DO status 是 Short 0/1，业务值对象 SkillDefinition.status 是 String ACTIVE/DISABLED
+        String status = po.getStatus() == null
+                ? AiConstants.SKILL_STATUS_ACTIVE
+                : (po.getStatus() == AiConstants.SKILL_STATUS_ACTIVE_NUMERIC
+                        ? AiConstants.SKILL_STATUS_ACTIVE
+                        : AiConstants.SKILL_STATUS_DISABLED);
         return SkillDefinition.builder()
                 .code(po.getCode())
                 .name(po.getName() == null ? po.getCode() : po.getName())
@@ -137,9 +146,9 @@ public class SkillRegistry {
                 .enableRag(Boolean.TRUE.equals(po.getEnableRag()))
                 .allowToolCodes(po.getAllowToolCodes())
                 .maxToolLoop(po.getMaxToolLoop() == null ? 3 : po.getMaxToolLoop())
-                .status(po.getStatus() == null ? AiConstants.SKILL_STATUS_ACTIVE : po.getStatus())
+                .status(status)
                 .version(po.getVersion() == null ? 1 : po.getVersion())
-                .updatedAt(po.getUpdatedAt() == null ? OffsetDateTime.now() : po.getUpdatedAt())
+                .updatedAt(po.getUpdateTime() == null ? OffsetDateTime.now() : po.getUpdateTime())
                 .build();
     }
 }

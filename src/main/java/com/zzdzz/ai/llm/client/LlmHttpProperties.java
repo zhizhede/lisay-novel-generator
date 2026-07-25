@@ -18,7 +18,7 @@ import java.util.Map;
  *       read-timeout-millis: 60000
  *       max-retries: 2
  *       retry-backoff-millis: 500
- *       user-agent: "novel-generator-ai/1.0"
+ *       user-agent: "lisay-govel-generator-ai/1.0"
  * </pre>
  */
 @Data
@@ -38,7 +38,7 @@ public class LlmHttpProperties {
     private int retryBackoffMillis = 500;
 
     /** User-Agent。 */
-    private String userAgent = "novel-generator-ai/1.0";
+    private String userAgent = "lisay-govel-generator-ai/1.0";
 
     /** 自定义 HTTP Header（透传，例如 trace-id）。 */
     private Map<String, String> extraHeaders = new HashMap<>();

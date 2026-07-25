@@ -10,7 +10,7 @@ package com.zzdzz.common.util;
  *
  *   # 编译后方式
  *   mvn package
- *   java -cp target/novel-generator.jar org.springframework.boot.loader.launch.PropertiesLauncher \
+ *   java -cp target/lisay-govel-generator.jar org.springframework.boot.loader.launch.PropertiesLauncher \
  *        -Dloader.main=com.zzdzz.common.util.RsaKeyGenerator
  * </pre>
  *

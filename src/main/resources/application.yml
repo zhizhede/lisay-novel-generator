@@ -5,7 +5,7 @@ server:
 
 spring:
   application:
-    name: novel-generator
+    name: lisay-govel-generator
 
   # 显式加载 application-local.yml（默认不会被加载）
   # 文件不存在也不会报错（optional: 前缀），保证生产环境无本地配置文件也能启动
@@ -61,7 +61,7 @@ jwt:
   # 256-bit 密钥（必须通过环境变量 JWT_SECRET 注入，禁止硬编码）
   # 生成方式：openssl rand -base64 64
   secret: ${JWT_SECRET:}
-  issuer: novel-generator
+  issuer: lisay-govel-generator
   # Access Token 有效期（分钟）
   access-expire-minutes: 30
   # Refresh Token 有效期（天）
@@ -99,10 +99,10 @@ logging:
 # ============================================================
 ai:
   # ============================================================
-  # P1 起采用 AiYamlProperties 绑定的新结构
-  # 顶层字段：provider(单一) / endpoint / api-key / models / providers /
-  #          llm.client (HTTP) / rag / vector-store / defaults / security
-  # 注意：models 与 providers 均为 list[] + default 子结构
+  # P2-now：Provider / Model / default 全部入 DB（ai_provider_config / ai_model_config）
+  #          yml 仅保留框架级配置：llm.client / rag / vector-store / security
+  # 改 Provider/Model：直接 SQL 改 DB（详见 docs/plans/p2/init-data-template.sql）
+  # 加密推迟到 P2.5：当前 yml 不配置 encryption 段
   # ============================================================
 
   # ---- HTTP 客户端配置（绑定 LlmHttpProperties） ----
@@ -112,45 +112,8 @@ ai:
       read-timeout-millis: 60000
       max-retries: 2
       retry-backoff-millis: 500
-      user-agent: "novel-generator-ai/1.0"
+      user-agent: "lisay-govel-generator-ai/1.0"
       extra-headers: {}
-
-  # ---- Provider 列表（绑定 AiYamlProperties.providers） ----
-  providers:
-    list:
-      - code: openai-compatible
-        base-url: ${AI_LLM_ENDPOINT:https://api.minimaxi.com/v1}
-        api-key:  ${AI_API_KEY:dev-fake-key-not-for-prod}
-        default-model: MiniMax-Text-01
-        timeout-millis: 60000
-
-  # ---- 模型列表（绑定 AiYamlProperties.models） ----
-  models:
-    default-model: MiniMax-Text-01   # 绑定 Models.defaultModel（Spring relaxed binding）
-    list:
-      - code: MiniMax-Text-01
-        provider: openai-compatible
-        type: CHAT
-        enabled: true
-        priority: 10
-        max-tokens: 24576
-        params:
-          temperature: 0.7
-          top_p: 0.9
-      - code: MiniMax-Text-02
-        provider: openai-compatible
-        type: CHAT
-        enabled: true
-        priority: 20
-        max-tokens: 32768
-        params:
-          temperature: 0.7
-      - code: text-embedding-3-small
-        provider: openai-compatible
-        type: EMBED
-        enabled: true
-        priority: 10
-        max-tokens: 8192
 
   # ---- RAG / 向量存储配置（P3 真正用，P1 保留配置位） ----
   rag:
@@ -165,16 +128,8 @@ ai:
       dimension: 1536
       hnsw-ef-search: 100
 
-  # ---- 默认选择（无 Skill 约束时使用） ----
-  defaults:
-    chat-model: MiniMax-Text-01
-    embedding-model: text-embedding-3-small
-    llm-params:
-      temperature: 0.7
-      top_p: 0.9
-      max_tokens: 2048
-
   # ---- 安全与权限 ----
   security:
     max-tool-loop-default: 5
     tool-dispatch-executor-pool: 8
+    # ---- P2 加密推迟到 P2.5：当前 yml 不配置 encryption 段 ----

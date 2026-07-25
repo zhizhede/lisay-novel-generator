@@ -9,8 +9,8 @@ import com.zzdzz.ai.llm.model.LlmChatResult;
 import com.zzdzz.ai.llm.model.Message;
 import com.zzdzz.ai.llm.router.ModelRouter;
 import com.zzdzz.ai.llm.router.ModelType;
-import com.zzdzz.ai.persistence.AuditLog;
-import com.zzdzz.ai.persistence.AuditLogService;
+import com.zzdzz.ai.persistence.entity.AuditLogDO;
+import com.zzdzz.ai.service.AuditLogService;
 import com.zzdzz.ai.skill.context.ContextBuilder;
 import com.zzdzz.ai.skill.context.TokenEstimator;
 import com.zzdzz.ai.skill.model.SkillDefinition;
@@ -24,7 +24,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
 import org.springframework.stereotype.Component;
 
-import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -97,8 +97,8 @@ public class SkillEngine {
 
         // 审计（吞异常）
         try {
-            AuditLog log = buildAudit(request, resp);
-            auditLogService.saveQuietly(log);
+            AuditLogDO audit = buildAudit(request, resp);
+            auditLogService.saveQuietly(audit);
         } catch (Exception e) {
             log.warn("[SkillEngine] 审计异常已忽略: {}", e.getMessage());
         }
@@ -121,7 +121,7 @@ public class SkillEngine {
                             + AiConstants.SKILL_GLOBAL_TIMEOUT_MILLIS + "ms)")
                     .skillCode(request.getSkillCode())
                     .latencyMillis(System.currentTimeMillis() - started)
-                    .invokedAt(LocalDateTime.now())
+                    .invokedAt(OffsetDateTime.now())
                     .traceId(traceId)
                     .build();
         } catch (Exception e) {
@@ -132,7 +132,7 @@ public class SkillEngine {
                     .errorMessage("Skill 异步执行异常: " + e.getMessage())
                     .skillCode(request.getSkillCode())
                     .latencyMillis(System.currentTimeMillis() - started)
-                    .invokedAt(LocalDateTime.now())
+                    .invokedAt(OffsetDateTime.now())
                     .traceId(traceId)
                     .build();
         }
@@ -179,7 +179,7 @@ public class SkillEngine {
                     .usedModel(llmResult.getModel())
                     .skillCode(def.getCode())
                     .latencyMillis(latency)
-                    .invokedAt(LocalDateTime.now())
+                    .invokedAt(OffsetDateTime.now())
                     .traceId(finalTraceId)
                     .promptTokens(promptTokens)
                     .completionTokens(llmResult.getCompletionTokens())
@@ -195,7 +195,7 @@ public class SkillEngine {
                     .errorMessage(truncate(be.getMessage(), 500))
                     .skillCode(request.getSkillCode())
                     .latencyMillis(System.currentTimeMillis() - started)
-                    .invokedAt(LocalDateTime.now())
+                    .invokedAt(OffsetDateTime.now())
                     .traceId(traceId)
                     .build();
         } catch (Exception e) {
@@ -206,7 +206,7 @@ public class SkillEngine {
                     .errorMessage(truncate(AiModuleInfo.MODULE_NAME + " 异常: " + e.getMessage(), 500))
                     .skillCode(request.getSkillCode())
                     .latencyMillis(System.currentTimeMillis() - started)
-                    .invokedAt(LocalDateTime.now())
+                    .invokedAt(OffsetDateTime.now())
                     .traceId(traceId)
                     .build();
         }
@@ -241,8 +241,8 @@ public class SkillEngine {
     }
 
     /** 构造审计对象（P1 只记录必要字段）。 */
-    private AuditLog buildAudit(SkillRequest req, SkillResponse resp) {
-        AuditLog a = new AuditLog();
+    private AuditLogDO buildAudit(SkillRequest req, SkillResponse resp) {
+        AuditLogDO a = new AuditLogDO();
         a.setTraceId(resp.getTraceId() != null ? resp.getTraceId() : "n/a");
         a.setSkillCode(resp.getSkillCode());
         a.setUserId(req.getUserId());

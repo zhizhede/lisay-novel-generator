@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component;
  * <p>P1：空壳，仅做占位与启动期日志哨兵
  * <p>P2：加入 AC 自动机（敏感词）+ Bucket4j（速率限制）+ 注入检测
  *
- * @author novel-generator
+ * @author lisay-govel-generator
  * @since P1
  */
 @Slf4j

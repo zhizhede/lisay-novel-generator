@@ -1,8 +1,8 @@
 package com.zzdzz.ai.skill.registry;
 
 import com.zzdzz.ai.common.AiConstants;
-import com.zzdzz.ai.persistence.AiSkillDefinition;
-import com.zzdzz.ai.persistence.AiSkillDefinitionService;
+import com.zzdzz.ai.persistence.entity.AiSkillDefinitionDO;
+import com.zzdzz.ai.service.AiSkillDefinitionService;
 import com.zzdzz.ai.skill.model.SkillDefinition;
 import com.zzdzz.common.exception.BizException;
 import org.junit.jupiter.api.DisplayName;
@@ -22,8 +22,8 @@ import static org.mockito.Mockito.when;
 @DisplayName("SkillRegistry 注册器")
 class SkillRegistryTest {
 
-    private AiSkillDefinition newPo(String code, String status, int version) {
-        AiSkillDefinition po = new AiSkillDefinition();
+    private AiSkillDefinitionDO newPo(String code, short status, int version) {
+        AiSkillDefinitionDO po = new AiSkillDefinitionDO();
         po.setCode(code);
         po.setName("name-" + code);
         po.setDescription("desc-" + code);
@@ -45,8 +45,8 @@ class SkillRegistryTest {
         AiSkillDefinitionService svc = mock(AiSkillDefinitionService.class);
         // 实际 listActive() 只返回 ACTIVE 状态的 skill（DISABLED 已被 SQL 过滤）
         when(svc.listActive()).thenReturn(List.of(
-                newPo("novel.outline", AiConstants.SKILL_STATUS_ACTIVE, 1),
-                newPo("novel.chapter", AiConstants.SKILL_STATUS_ACTIVE, 2)
+                newPo("novel.outline", AiConstants.SKILL_STATUS_ACTIVE_NUMERIC, 1),
+                newPo("novel.chapter", AiConstants.SKILL_STATUS_ACTIVE_NUMERIC, 2)
         ));
 
         SkillRegistry reg = newRegistry(svc);
@@ -61,7 +61,7 @@ class SkillRegistryTest {
     void shouldGetRequiredWhenExists() {
         AiSkillDefinitionService svc = mock(AiSkillDefinitionService.class);
         when(svc.listActive()).thenReturn(List.of(
-                newPo("novel.outline", AiConstants.SKILL_STATUS_ACTIVE, 1)));
+                newPo("novel.outline", AiConstants.SKILL_STATUS_ACTIVE_NUMERIC, 1)));
         SkillRegistry reg = newRegistry(svc);
         reg.reloadAll();
 
@@ -90,13 +90,13 @@ class SkillRegistryTest {
     void shouldHotReloadActiveSkill() {
         AiSkillDefinitionService svc = mock(AiSkillDefinitionService.class);
         when(svc.listActive()).thenReturn(List.of(
-                newPo("novel.outline", AiConstants.SKILL_STATUS_ACTIVE, 1)));
+                newPo("novel.outline", AiConstants.SKILL_STATUS_ACTIVE_NUMERIC, 1)));
         SkillRegistry reg = newRegistry(svc);
         reg.reloadAll();
 
         // Admin 改了 DB，version 从 1 → 99
         when(svc.findByCode("novel.outline"))
-                .thenReturn(Optional.of(newPo("novel.outline", AiConstants.SKILL_STATUS_ACTIVE, 99)));
+                .thenReturn(Optional.of(newPo("novel.outline", AiConstants.SKILL_STATUS_ACTIVE_NUMERIC, 99)));
 
         boolean ok = reg.reload("novel.outline");
         assertThat(ok).isTrue();
@@ -108,13 +108,13 @@ class SkillRegistryTest {
     void shouldRemoveOnDisabled() {
         AiSkillDefinitionService svc = mock(AiSkillDefinitionService.class);
         when(svc.listActive()).thenReturn(List.of(
-                newPo("novel.outline", AiConstants.SKILL_STATUS_ACTIVE, 1)));
+                newPo("novel.outline", AiConstants.SKILL_STATUS_ACTIVE_NUMERIC, 1)));
         SkillRegistry reg = newRegistry(svc);
         reg.reloadAll();
         assertThat(reg.size()).isEqualTo(1);
 
         when(svc.findByCode("novel.outline"))
-                .thenReturn(Optional.of(newPo("novel.outline", AiConstants.SKILL_STATUS_DISABLED, 2)));
+                .thenReturn(Optional.of(newPo("novel.outline", AiConstants.SKILL_STATUS_DISABLED_NUMERIC, 2)));
 
         boolean ok = reg.reload("novel.outline");
         assertThat(ok).isFalse();
@@ -126,7 +126,7 @@ class SkillRegistryTest {
     void shouldRemoveOnAbsent() {
         AiSkillDefinitionService svc = mock(AiSkillDefinitionService.class);
         when(svc.listActive()).thenReturn(List.of(
-                newPo("novel.outline", AiConstants.SKILL_STATUS_ACTIVE, 1)));
+                newPo("novel.outline", AiConstants.SKILL_STATUS_ACTIVE_NUMERIC, 1)));
         SkillRegistry reg = newRegistry(svc);
         reg.reloadAll();
 
@@ -142,9 +142,9 @@ class SkillRegistryTest {
     void shouldListSortedCodes() {
         AiSkillDefinitionService svc = mock(AiSkillDefinitionService.class);
         when(svc.listActive()).thenReturn(List.of(
-                newPo("z.last", AiConstants.SKILL_STATUS_ACTIVE, 1),
-                newPo("a.first", AiConstants.SKILL_STATUS_ACTIVE, 1),
-                newPo("m.middle", AiConstants.SKILL_STATUS_ACTIVE, 1)));
+                newPo("z.last", AiConstants.SKILL_STATUS_ACTIVE_NUMERIC, 1),
+                newPo("a.first", AiConstants.SKILL_STATUS_ACTIVE_NUMERIC, 1),
+                newPo("m.middle", AiConstants.SKILL_STATUS_ACTIVE_NUMERIC, 1)));
         SkillRegistry reg = newRegistry(svc);
         reg.reloadAll();
 
@@ -156,8 +156,8 @@ class SkillRegistryTest {
     void shouldReturnCacheSize() {
         AiSkillDefinitionService svc = mock(AiSkillDefinitionService.class);
         when(svc.listActive()).thenReturn(List.of(
-                newPo("s1", AiConstants.SKILL_STATUS_ACTIVE, 1),
-                newPo("s2", AiConstants.SKILL_STATUS_ACTIVE, 1)));
+                newPo("s1", AiConstants.SKILL_STATUS_ACTIVE_NUMERIC, 1),
+                newPo("s2", AiConstants.SKILL_STATUS_ACTIVE_NUMERIC, 1)));
         SkillRegistry reg = newRegistry(svc);
         reg.reloadAll();
         assertThat(reg.size()).isEqualTo(2);
