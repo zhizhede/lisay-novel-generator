@@ -1,12 +1,10 @@
 package com.zzdzz.auth.client.controller;
 
-import com.zzdzz.auth.client.dto.UserInfoResp;
-import com.zzdzz.auth.client.entity.ClientRole;
-import com.zzdzz.auth.client.entity.ClientUser;
-import com.zzdzz.auth.client.entity.ClientUserRole;
-import com.zzdzz.auth.client.mapper.ClientRoleMapper;
-import com.zzdzz.auth.client.mapper.ClientUserMapper;
-import com.zzdzz.auth.client.mapper.ClientUserRoleMapper;
+import com.zzdzz.auth.client.api.vo.UserInfoResp;
+import com.zzdzz.auth.client.persistence.entity.ClientUserDO;
+import com.zzdzz.auth.client.persistence.entity.ClientUserRoleDO;
+import com.zzdzz.auth.client.persistence.mapper.ClientUserMapper;
+import com.zzdzz.auth.client.persistence.mapper.ClientUserRoleMapper;
 import com.zzdzz.auth.client.service.ClientAuthService;
 import com.zzdzz.common.annotation.RequiresPermission;
 import com.zzdzz.common.context.UserContext;
@@ -32,7 +30,6 @@ public class ClientController {
 
     private final ClientUserMapper clientUserMapper;
     private final ClientUserRoleMapper clientUserRoleMapper;
-    private final ClientRoleMapper clientRoleMapper;
     private final ClientAuthService clientAuthService;
 
     /** 获取当前登录用户信息 */
@@ -40,8 +37,8 @@ public class ClientController {
     public Result<UserInfoResp> me() {
         Long uid = UserContext.getUserId();
         if (uid == null) throw new BizException(ResultCode.UNAUTHORIZED);
-        ClientUser user = clientUserMapper.selectById(uid);
-        if (user == null || user.getDeleted() == 1) {
+        ClientUserDO user = clientUserMapper.selectById(uid);
+        if (user == null || user.getDeleted() == (short) 1) {
             throw new BizException(ResultCode.USER_NOT_FOUND);
         }
         List<String> roles = clientAuthService.listRoleCodes(uid);

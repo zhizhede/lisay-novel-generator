@@ -1,14 +1,14 @@
 package com.zzdzz.auth.client.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.zzdzz.auth.client.dto.LoginResp;
-import com.zzdzz.auth.client.entity.ClientRole;
-import com.zzdzz.auth.client.entity.ClientUser;
-import com.zzdzz.auth.client.entity.ClientUserRole;
-import com.zzdzz.auth.client.mapper.ClientRoleMapper;
-import com.zzdzz.auth.client.mapper.ClientUserMapper;
-import com.zzdzz.auth.client.mapper.ClientUserRoleMapper;
-import com.zzdzz.auth.shared.entity.SysRefreshToken;
+import com.zzdzz.auth.client.api.vo.LoginResp;
+import com.zzdzz.auth.client.persistence.entity.ClientRoleDO;
+import com.zzdzz.auth.client.persistence.entity.ClientUserDO;
+import com.zzdzz.auth.client.persistence.entity.ClientUserRoleDO;
+import com.zzdzz.auth.client.persistence.mapper.ClientRoleMapper;
+import com.zzdzz.auth.client.persistence.mapper.ClientUserMapper;
+import com.zzdzz.auth.client.persistence.mapper.ClientUserRoleMapper;
+import com.zzdzz.auth.shared.persistence.entity.SysRefreshTokenDO;
 import com.zzdzz.auth.shared.service.SharedRefreshTokenService;
 import com.zzdzz.common.context.UserContext;
 import com.zzdzz.common.exception.BizException;
@@ -19,7 +19,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
-import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.util.Collections;
 import java.util.List;
 
@@ -39,17 +39,16 @@ public class ClientAuthService {
     private final PasswordUtil passwordUtil;
 
     public LoginResp login(String username, String password, String device, String ip) {
-        ClientUser user = clientUserMapper.selectOne(
-                new LambdaQueryWrapper<ClientUser>()
-                        .eq(ClientUser::getUsername, username)
-                        .eq(ClientUser::getDeleted, 0));
+        ClientUserDO user = clientUserMapper.selectOne(
+                new LambdaQueryWrapper<ClientUserDO>()
+                        .eq(ClientUserDO::getUsername, username)
+                        .eq(ClientUserDO::getDeleted, (short) 0));
 
-        // 加密开关：true → RSA 解密；false → 原样
         String plain = passwordUtil.decryptInput(password);
         if (user == null || !passwordUtil.verify(plain, user.getPassword())) {
             throw new BizException(ResultCode.PASSWORD_ERROR);
         }
-        if (user.getStatus() != null && user.getStatus() == 0) {
+        if (user.getStatus() != null && user.getStatus() == (short) 0) {
             throw new BizException(ResultCode.USER_DISABLED);
         }
 
@@ -60,7 +59,7 @@ public class ClientAuthService {
         String refreshToken = refreshTokenService.create(
                 user.getId(), UserContext.TYPE_CLIENT, device, ip);
 
-        user.setLastLoginTime(LocalDateTime.now());
+        user.setLastLoginTime(OffsetDateTime.now());
         user.setLastLoginIp(ip);
         clientUserMapper.updateById(user);
 
@@ -74,13 +73,12 @@ public class ClientAuthService {
      * 用 Refresh Token 刷新：返回新的 access token + 新 refresh token。
      */
     public LoginResp refresh(String refreshTokenStr) {
-        SysRefreshToken rotated = refreshTokenService.validateAndRotate(refreshTokenStr);
-        // 重新查用户（重新签 token 里的 username/roles）
+        SysRefreshTokenDO rotated = refreshTokenService.validateAndRotate(refreshTokenStr);
         Long uid = rotated.getUserId();
         List<String> roles;
         String username;
         if (UserContext.TYPE_CLIENT.equals(rotated.getUserType())) {
-            ClientUser u = clientUserMapper.selectById(uid);
+            ClientUserDO u = clientUserMapper.selectById(uid);
             if (u == null || u.getDeleted() == 1) {
                 throw new BizException(ResultCode.USER_NOT_FOUND);
             }
@@ -96,12 +94,12 @@ public class ClientAuthService {
     }
 
     public List<String> listRoleCodes(Long userId) {
-        List<ClientUserRole> userRoles = clientUserRoleMapper.selectList(
-                new LambdaQueryWrapper<ClientUserRole>().eq(ClientUserRole::getUserId, userId));
+        List<ClientUserRoleDO> userRoles = clientUserRoleMapper.selectList(
+                new LambdaQueryWrapper<ClientUserRoleDO>().eq(ClientUserRoleDO::getUserId, userId));
         if (userRoles.isEmpty()) return Collections.emptyList();
-        List<Long> roleIds = userRoles.stream().map(ClientUserRole::getRoleId).toList();
+        List<Long> roleIds = userRoles.stream().map(ClientUserRoleDO::getRoleId).toList();
         return clientRoleMapper.selectBatchIds(roleIds).stream()
-                .map(ClientRole::getCode)
+                .map(ClientRoleDO::getCode)
                 .filter(c -> c != null && !c.isBlank())
                 .toList();
     }

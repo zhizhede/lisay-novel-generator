@@ -1,9 +1,9 @@
 package com.zzdzz.auth.client.controller;
 
-import com.zzdzz.auth.client.dto.LoginResp;
-import com.zzdzz.auth.client.dto.RefreshReq;
+import com.zzdzz.auth.client.api.form.RefreshReq;
+import com.zzdzz.auth.client.api.vo.LoginResp;
 import com.zzdzz.auth.client.service.ClientAuthService;
-import com.zzdzz.auth.common.dto.LoginReq;
+import com.zzdzz.auth.admin.api.form.LoginReq;
 import com.zzdzz.common.result.Result;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;

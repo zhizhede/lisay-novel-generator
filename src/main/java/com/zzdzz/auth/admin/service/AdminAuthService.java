@@ -1,13 +1,13 @@
 package com.zzdzz.auth.admin.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.zzdzz.auth.admin.dto.AdminLoginResp;
-import com.zzdzz.auth.admin.entity.AdminRole;
-import com.zzdzz.auth.admin.entity.AdminUser;
-import com.zzdzz.auth.admin.entity.AdminUserRole;
-import com.zzdzz.auth.admin.mapper.AdminRoleMapper;
-import com.zzdzz.auth.admin.mapper.AdminUserMapper;
-import com.zzdzz.auth.admin.mapper.AdminUserRoleMapper;
+import com.zzdzz.auth.admin.api.vo.AdminLoginResp;
+import com.zzdzz.auth.admin.persistence.entity.AdminRoleDO;
+import com.zzdzz.auth.admin.persistence.entity.AdminUserDO;
+import com.zzdzz.auth.admin.persistence.entity.AdminUserRoleDO;
+import com.zzdzz.auth.admin.persistence.mapper.AdminRoleMapper;
+import com.zzdzz.auth.admin.persistence.mapper.AdminUserMapper;
+import com.zzdzz.auth.admin.persistence.mapper.AdminUserRoleMapper;
 import com.zzdzz.auth.shared.service.SharedRefreshTokenService;
 import com.zzdzz.common.context.UserContext;
 import com.zzdzz.common.exception.BizException;
@@ -18,7 +18,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
-import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.util.Collections;
 import java.util.List;
 
@@ -38,32 +38,28 @@ public class AdminAuthService {
     private final PasswordUtil passwordUtil;
 
     public AdminLoginResp login(String username, String password, String device, String ip) {
-        AdminUser user = adminUserMapper.selectOne(
-                new LambdaQueryWrapper<AdminUser>()
-                        .eq(AdminUser::getUsername, username)
-                        .eq(AdminUser::getDeleted, 0));
+        AdminUserDO user = adminUserMapper.selectOne(
+                new LambdaQueryWrapper<AdminUserDO>()
+                        .eq(AdminUserDO::getUsername, username)
+                        .eq(AdminUserDO::getDeleted, (short) 0));
 
-        // 加密开关：true → RSA 解密；false → 原样
         String plain = passwordUtil.decryptInput(password);
         if (user == null || !passwordUtil.verify(plain, user.getPassword())) {
             throw new BizException(ResultCode.PASSWORD_ERROR);
         }
-        if (user.getStatus() != null && user.getStatus() == 0) {
+        if (user.getStatus() != null && user.getStatus() == (short) 0) {
             throw new BizException(ResultCode.USER_DISABLED);
         }
 
         List<String> roles = listRoleCodes(user.getId());
 
-        // 签发 Access Token（含 userType=ADMIN）
         String token = jwtUtil.generateAccessToken(user.getId(), user.getUsername(),
                 UserContext.TYPE_ADMIN, roles);
 
-        // 创建 Refresh Token
         String refreshToken = refreshTokenService.create(
                 user.getId(), UserContext.TYPE_ADMIN, device, ip);
 
-        // 更新最后登录时间
-        user.setLastLoginTime(LocalDateTime.now());
+        user.setLastLoginTime(OffsetDateTime.now());
         user.setLastLoginIp(ip);
         adminUserMapper.updateById(user);
 
@@ -75,12 +71,12 @@ public class AdminAuthService {
 
     /** 列出某 admin 用户的角色 code */
     public List<String> listRoleCodes(Long userId) {
-        List<AdminUserRole> userRoles = adminUserRoleMapper.selectList(
-                new LambdaQueryWrapper<AdminUserRole>().eq(AdminUserRole::getUserId, userId));
+        List<AdminUserRoleDO> userRoles = adminUserRoleMapper.selectList(
+                new LambdaQueryWrapper<AdminUserRoleDO>().eq(AdminUserRoleDO::getUserId, userId));
         if (userRoles.isEmpty()) return Collections.emptyList();
-        List<Long> roleIds = userRoles.stream().map(AdminUserRole::getRoleId).toList();
+        List<Long> roleIds = userRoles.stream().map(AdminUserRoleDO::getRoleId).toList();
         return adminRoleMapper.selectBatchIds(roleIds).stream()
-                .map(AdminRole::getCode)
+                .map(AdminRoleDO::getCode)
                 .filter(c -> c != null && !c.isBlank())
                 .toList();
     }

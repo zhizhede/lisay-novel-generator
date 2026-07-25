@@ -2,22 +2,22 @@ package com.zzdzz.auth.admin.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.zzdzz.auth.admin.dto.PermissionVO;
-import com.zzdzz.auth.admin.dto.RoleFormReq;
-import com.zzdzz.auth.admin.dto.RoleVO;
-import com.zzdzz.auth.admin.entity.AdminPermission;
-import com.zzdzz.auth.admin.entity.AdminRole;
-import com.zzdzz.auth.admin.entity.AdminRolePermission;
-import com.zzdzz.auth.admin.mapper.AdminPermissionMapper;
-import com.zzdzz.auth.admin.mapper.AdminRoleMapper;
-import com.zzdzz.auth.admin.mapper.AdminRolePermissionMapper;
-import com.zzdzz.auth.client.entity.ClientPermission;
-import com.zzdzz.auth.client.entity.ClientRole;
-import com.zzdzz.auth.client.entity.ClientRolePermission;
-import com.zzdzz.auth.client.mapper.ClientPermissionMapper;
-import com.zzdzz.auth.client.mapper.ClientRoleMapper;
-import com.zzdzz.auth.client.mapper.ClientRolePermissionMapper;
-import com.zzdzz.auth.common.dto.PageResp;
+import com.zzdzz.auth.admin.api.form.RoleFormReq;
+import com.zzdzz.auth.admin.api.vo.PermissionVO;
+import com.zzdzz.auth.admin.api.vo.RoleVO;
+import com.zzdzz.auth.admin.persistence.entity.AdminPermissionDO;
+import com.zzdzz.auth.admin.persistence.entity.AdminRoleDO;
+import com.zzdzz.auth.admin.persistence.entity.AdminRolePermissionDO;
+import com.zzdzz.auth.admin.persistence.mapper.AdminPermissionMapper;
+import com.zzdzz.auth.admin.persistence.mapper.AdminRoleMapper;
+import com.zzdzz.auth.admin.persistence.mapper.AdminRolePermissionMapper;
+import com.zzdzz.auth.client.persistence.entity.ClientPermissionDO;
+import com.zzdzz.auth.client.persistence.entity.ClientRoleDO;
+import com.zzdzz.auth.client.persistence.entity.ClientRolePermissionDO;
+import com.zzdzz.auth.client.persistence.mapper.ClientPermissionMapper;
+import com.zzdzz.auth.client.persistence.mapper.ClientRoleMapper;
+import com.zzdzz.auth.client.persistence.mapper.ClientRolePermissionMapper;
+import com.zzdzz.common.api.vo.PageResp;
 import com.zzdzz.common.exception.BizException;
 import com.zzdzz.common.result.ResultCode;
 import lombok.RequiredArgsConstructor;
@@ -25,12 +25,14 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
 
 /**
  * Admin 端角色管理服务：同时管 admin 和 client 两边的角色与权限。
+ * <p>
+ * 中间表继承 BaseAuditEntity 后，{@code delete(eq(roleId))} 自动转软删除
+ * （详见 init-1 partial unique index {@code uk_sys_*_active}）。
  */
 @Slf4j
 @Service
@@ -55,29 +57,39 @@ public class AdminRoleManageService {
     }
 
     private PageResp<RoleVO> listAdminRoles(String keyword, Long current, Long size) {
-        Page<AdminRole> page = new Page<>(current, size);
-        LambdaQueryWrapper<AdminRole> w = new LambdaQueryWrapper<AdminRole>()
-                .eq(AdminRole::getDeleted, 0)
-                .orderByAsc(AdminRole::getSort);
+        Page<AdminRoleDO> page = new Page<>(current, size);
+        LambdaQueryWrapper<AdminRoleDO> w = new LambdaQueryWrapper<AdminRoleDO>()
+                .eq(AdminRoleDO::getDeleted, 0)
+                .orderByAsc(AdminRoleDO::getSort);
         if (keyword != null && !keyword.isBlank()) {
-            w.and(q -> q.like(AdminRole::getCode, keyword).or().like(AdminRole::getName, keyword));
+            w.and(q -> q.like(AdminRoleDO::getCode, keyword).or().like(AdminRoleDO::getName, keyword));
         }
-        Page<AdminRole> res = adminRoleMapper.selectPage(page, w);
+        Page<AdminRoleDO> res = adminRoleMapper.selectPage(page, w);
         List<RoleVO> records = res.getRecords().stream().map(r -> toAdminRoleVO(r, false)).toList();
-        return new PageResp<>(records, res.getTotal(), res.getCurrent(), res.getSize());
+        return PageResp.<RoleVO>builder()
+                .records(records)
+                .total(res.getTotal())
+                .current(res.getCurrent())
+                .size(res.getSize())
+                .build();
     }
 
     private PageResp<RoleVO> listClientRoles(String keyword, Long current, Long size) {
-        Page<ClientRole> page = new Page<>(current, size);
-        LambdaQueryWrapper<ClientRole> w = new LambdaQueryWrapper<ClientRole>()
-                .eq(ClientRole::getDeleted, 0)
-                .orderByAsc(ClientRole::getSort);
+        Page<ClientRoleDO> page = new Page<>(current, size);
+        LambdaQueryWrapper<ClientRoleDO> w = new LambdaQueryWrapper<ClientRoleDO>()
+                .eq(ClientRoleDO::getDeleted, 0)
+                .orderByAsc(ClientRoleDO::getSort);
         if (keyword != null && !keyword.isBlank()) {
-            w.and(q -> q.like(ClientRole::getCode, keyword).or().like(ClientRole::getName, keyword));
+            w.and(q -> q.like(ClientRoleDO::getCode, keyword).or().like(ClientRoleDO::getName, keyword));
         }
-        Page<ClientRole> res = clientRoleMapper.selectPage(page, w);
+        Page<ClientRoleDO> res = clientRoleMapper.selectPage(page, w);
         List<RoleVO> records = res.getRecords().stream().map(r -> toClientRoleVO(r, false)).toList();
-        return new PageResp<>(records, res.getTotal(), res.getCurrent(), res.getSize());
+        return PageResp.<RoleVO>builder()
+                .records(records)
+                .total(res.getTotal())
+                .current(res.getCurrent())
+                .size(res.getSize())
+                .build();
     }
 
     public RoleVO getRole(String userType, Long id, boolean withPermissions) {
@@ -98,24 +110,25 @@ public class AdminRoleManageService {
 
         if ("ADMIN".equals(req.getUserType())) {
             ensureAdminRoleCodeUnique(req.getCode(), null);
-            AdminRole r = new AdminRole();
+            AdminRoleDO r = new AdminRoleDO();
             r.setCode(req.getCode());
             r.setName(req.getName());
             r.setDescription(req.getDescription());
             r.setSort(req.getSort() == null ? 0 : req.getSort());
-            r.setStatus(req.getStatus() == null ? 1 : req.getStatus());
+            r.setStatus(req.getStatus() == null ? (short) 1 : req.getStatus().shortValue());
+            // 公共字段由 MetaObjectHandler 自动填充
             adminRoleMapper.insert(r);
             replaceAdminRolePermissions(r.getId(), req.getPermissionIds());
             log.info("创建 admin 角色: id={}, code={}", r.getId(), r.getCode());
             return r.getId();
         } else {
             ensureClientRoleCodeUnique(req.getCode(), null);
-            ClientRole r = new ClientRole();
+            ClientRoleDO r = new ClientRoleDO();
             r.setCode(req.getCode());
             r.setName(req.getName());
             r.setDescription(req.getDescription());
             r.setSort(req.getSort() == null ? 0 : req.getSort());
-            r.setStatus(req.getStatus() == null ? 1 : req.getStatus());
+            r.setStatus(req.getStatus() == null ? (short) 1 : req.getStatus().shortValue());
             clientRoleMapper.insert(r);
             replaceClientRolePermissions(r.getId(), req.getPermissionIds());
             log.info("创建 client 角色: id={}, code={}", r.getId(), r.getCode());
@@ -126,22 +139,23 @@ public class AdminRoleManageService {
     @Transactional
     public void updateRole(String userType, Long id, RoleFormReq req) {
         if ("ADMIN".equals(userType)) {
-            AdminRole r = loadAdminRole(id);
+            AdminRoleDO r = loadAdminRole(id);
             r.setName(req.getName());
             r.setDescription(req.getDescription());
             if (req.getSort() != null) r.setSort(req.getSort());
-            if (req.getStatus() != null) r.setStatus(req.getStatus());
+            if (req.getStatus() != null) r.setStatus(req.getStatus().shortValue());
+            // updatedBy/updateTime 由 MetaObjectHandler 自动填充
             adminRoleMapper.updateById(r);
             if (req.getPermissionIds() != null) {
                 replaceAdminRolePermissions(id, req.getPermissionIds());
             }
             log.info("更新 admin 角色: id={}", id);
         } else if ("CLIENT".equals(userType)) {
-            ClientRole r = loadClientRole(id);
+            ClientRoleDO r = loadClientRole(id);
             r.setName(req.getName());
             r.setDescription(req.getDescription());
             if (req.getSort() != null) r.setSort(req.getSort());
-            if (req.getStatus() != null) r.setStatus(req.getStatus());
+            if (req.getStatus() != null) r.setStatus(req.getStatus().shortValue());
             clientRoleMapper.updateById(r);
             if (req.getPermissionIds() != null) {
                 replaceClientRolePermissions(id, req.getPermissionIds());
@@ -155,17 +169,17 @@ public class AdminRoleManageService {
     @Transactional
     public void deleteRole(String userType, Long id) {
         if ("ADMIN".equals(userType)) {
-            AdminRole r = loadAdminRole(id);
-            r.setDeleted(1);
-            adminRoleMapper.updateById(r);
+            AdminRoleDO r = loadAdminRole(id);
+            // 软删除由 MyBatis-Plus 全局 @TableLogic 自动转换
+            adminRoleMapper.deleteById(r.getId());
+            // 中间表软删除（MyBatis-Plus 全局 @TableLogic 自动转换）
             adminRolePermissionMapper.delete(
-                    new LambdaQueryWrapper<AdminRolePermission>().eq(AdminRolePermission::getRoleId, id));
+                    new LambdaQueryWrapper<AdminRolePermissionDO>().eq(AdminRolePermissionDO::getRoleId, id));
         } else if ("CLIENT".equals(userType)) {
-            ClientRole r = loadClientRole(id);
-            r.setDeleted(1);
-            clientRoleMapper.updateById(r);
+            ClientRoleDO r = loadClientRole(id);
+            clientRoleMapper.deleteById(r.getId());
             clientRolePermissionMapper.delete(
-                    new LambdaQueryWrapper<ClientRolePermission>().eq(ClientRolePermission::getRoleId, id));
+                    new LambdaQueryWrapper<ClientRolePermissionDO>().eq(ClientRolePermissionDO::getRoleId, id));
         } else {
             throw new BizException(ResultCode.BAD_REQUEST, "userType 必须是 ADMIN 或 CLIENT");
         }
@@ -194,15 +208,15 @@ public class AdminRoleManageService {
     public List<PermissionVO> listPermissions(String userType) {
         if ("ADMIN".equals(userType)) {
             return adminPermissionMapper.selectList(
-                    new LambdaQueryWrapper<AdminPermission>()
-                            .eq(AdminPermission::getDeleted, 0)
-                            .orderByAsc(AdminPermission::getId))
+                    new LambdaQueryWrapper<AdminPermissionDO>()
+                            .eq(AdminPermissionDO::getDeleted, 0)
+                            .orderByAsc(AdminPermissionDO::getId))
                     .stream().map(this::toAdminPermissionVO).toList();
         } else if ("CLIENT".equals(userType)) {
             return clientPermissionMapper.selectList(
-                    new LambdaQueryWrapper<ClientPermission>()
-                            .eq(ClientPermission::getDeleted, 0)
-                            .orderByAsc(ClientPermission::getId))
+                    new LambdaQueryWrapper<ClientPermissionDO>()
+                            .eq(ClientPermissionDO::getDeleted, 0)
+                            .orderByAsc(ClientPermissionDO::getId))
                     .stream().map(this::toClientPermissionVO).toList();
         } else {
             throw new BizException(ResultCode.BAD_REQUEST, "userType 必须是 ADMIN 或 CLIENT");
@@ -213,16 +227,16 @@ public class AdminRoleManageService {
 
     private void replaceAdminRolePermissions(Long roleId, List<Long> permissionIds) {
         adminRolePermissionMapper.delete(
-                new LambdaQueryWrapper<AdminRolePermission>().eq(AdminRolePermission::getRoleId, roleId));
+                new LambdaQueryWrapper<AdminRolePermissionDO>().eq(AdminRolePermissionDO::getRoleId, roleId));
         if (permissionIds != null) {
             for (Long pid : permissionIds) {
                 if (adminPermissionMapper.selectById(pid) == null) {
                     throw new BizException(ResultCode.BAD_REQUEST, "admin 权限不存在: " + pid);
                 }
-                AdminRolePermission rp = new AdminRolePermission();
+                AdminRolePermissionDO rp = new AdminRolePermissionDO();
                 rp.setRoleId(roleId);
                 rp.setPermissionId(pid);
-                rp.setCreatedAt(LocalDateTime.now());
+                rp.setStatus((short) 1);
                 adminRolePermissionMapper.insert(rp);
             }
         }
@@ -230,31 +244,31 @@ public class AdminRoleManageService {
 
     private void replaceClientRolePermissions(Long roleId, List<Long> permissionIds) {
         clientRolePermissionMapper.delete(
-                new LambdaQueryWrapper<ClientRolePermission>().eq(ClientRolePermission::getRoleId, roleId));
+                new LambdaQueryWrapper<ClientRolePermissionDO>().eq(ClientRolePermissionDO::getRoleId, roleId));
         if (permissionIds != null) {
             for (Long pid : permissionIds) {
                 if (clientPermissionMapper.selectById(pid) == null) {
                     throw new BizException(ResultCode.BAD_REQUEST, "client 权限不存在: " + pid);
                 }
-                ClientRolePermission rp = new ClientRolePermission();
+                ClientRolePermissionDO rp = new ClientRolePermissionDO();
                 rp.setRoleId(roleId);
                 rp.setPermissionId(pid);
-                rp.setCreatedAt(LocalDateTime.now());
+                rp.setStatus((short) 1);
                 clientRolePermissionMapper.insert(rp);
             }
         }
     }
 
-    private AdminRole loadAdminRole(Long id) {
-        AdminRole r = adminRoleMapper.selectById(id);
+    private AdminRoleDO loadAdminRole(Long id) {
+        AdminRoleDO r = adminRoleMapper.selectById(id);
         if (r == null || r.getDeleted() == 1) {
             throw new BizException(ResultCode.DATA_NOT_FOUND, "admin 角色不存在");
         }
         return r;
     }
 
-    private ClientRole loadClientRole(Long id) {
-        ClientRole r = clientRoleMapper.selectById(id);
+    private ClientRoleDO loadClientRole(Long id) {
+        ClientRoleDO r = clientRoleMapper.selectById(id);
         if (r == null || r.getDeleted() == 1) {
             throw new BizException(ResultCode.DATA_NOT_FOUND, "client 角色不存在");
         }
@@ -262,29 +276,29 @@ public class AdminRoleManageService {
     }
 
     private void ensureAdminRoleCodeUnique(String code, Long excludeId) {
-        Long count = adminRoleMapper.selectCount(new LambdaQueryWrapper<AdminRole>()
-                .eq(AdminRole::getCode, code)
-                .eq(AdminRole::getDeleted, 0)
-                .ne(excludeId != null, AdminRole::getId, excludeId));
+        Long count = adminRoleMapper.selectCount(new LambdaQueryWrapper<AdminRoleDO>()
+                .eq(AdminRoleDO::getCode, code)
+                .eq(AdminRoleDO::getDeleted, 0)
+                .ne(excludeId != null, AdminRoleDO::getId, excludeId));
         if (count != null && count > 0) {
             throw new BizException(ResultCode.DATA_ALREADY_EXISTS, "admin 角色 code 已存在");
         }
     }
 
     private void ensureClientRoleCodeUnique(String code, Long excludeId) {
-        Long count = clientRoleMapper.selectCount(new LambdaQueryWrapper<ClientRole>()
-                .eq(ClientRole::getCode, code)
-                .eq(ClientRole::getDeleted, 0)
-                .ne(excludeId != null, ClientRole::getId, excludeId));
+        Long count = clientRoleMapper.selectCount(new LambdaQueryWrapper<ClientRoleDO>()
+                .eq(ClientRoleDO::getCode, code)
+                .eq(ClientRoleDO::getDeleted, 0)
+                .ne(excludeId != null, ClientRoleDO::getId, excludeId));
         if (count != null && count > 0) {
             throw new BizException(ResultCode.DATA_ALREADY_EXISTS, "client 角色 code 已存在");
         }
     }
 
-    private RoleVO toAdminRoleVO(AdminRole r, boolean withPermissions) {
-        List<AdminRolePermission> rps = adminRolePermissionMapper.selectList(
-                new LambdaQueryWrapper<AdminRolePermission>().eq(AdminRolePermission::getRoleId, r.getId()));
-        List<Long> permissionIds = rps.stream().map(AdminRolePermission::getPermissionId).toList();
+    private RoleVO toAdminRoleVO(AdminRoleDO r, boolean withPermissions) {
+        List<AdminRolePermissionDO> rps = adminRolePermissionMapper.selectList(
+                new LambdaQueryWrapper<AdminRolePermissionDO>().eq(AdminRolePermissionDO::getRoleId, r.getId()));
+        List<Long> permissionIds = rps.stream().map(AdminRolePermissionDO::getPermissionId).toList();
         List<PermissionVO> details = Collections.emptyList();
         if (withPermissions && !permissionIds.isEmpty()) {
             details = adminPermissionMapper.selectBatchIds(permissionIds).stream()
@@ -297,17 +311,17 @@ public class AdminRoleManageService {
                 .name(r.getName())
                 .description(r.getDescription())
                 .sort(r.getSort())
-                .status(r.getStatus())
+                .status(r.getStatus() == null ? null : r.getStatus().intValue())
                 .permissionIds(permissionIds)
                 .permissionDetails(details)
-                .createdAt(r.getCreatedAt())
+                .createTime(r.getCreateTime())
                 .build();
     }
 
-    private RoleVO toClientRoleVO(ClientRole r, boolean withPermissions) {
-        List<ClientRolePermission> rps = clientRolePermissionMapper.selectList(
-                new LambdaQueryWrapper<ClientRolePermission>().eq(ClientRolePermission::getRoleId, r.getId()));
-        List<Long> permissionIds = rps.stream().map(ClientRolePermission::getPermissionId).toList();
+    private RoleVO toClientRoleVO(ClientRoleDO r, boolean withPermissions) {
+        List<ClientRolePermissionDO> rps = clientRolePermissionMapper.selectList(
+                new LambdaQueryWrapper<ClientRolePermissionDO>().eq(ClientRolePermissionDO::getRoleId, r.getId()));
+        List<Long> permissionIds = rps.stream().map(ClientRolePermissionDO::getPermissionId).toList();
         List<PermissionVO> details = Collections.emptyList();
         if (withPermissions && !permissionIds.isEmpty()) {
             details = clientPermissionMapper.selectBatchIds(permissionIds).stream()
@@ -320,22 +334,30 @@ public class AdminRoleManageService {
                 .name(r.getName())
                 .description(r.getDescription())
                 .sort(r.getSort())
-                .status(r.getStatus())
+                .status(r.getStatus() == null ? null : r.getStatus().intValue())
                 .permissionIds(permissionIds)
                 .permissionDetails(details)
-                .createdAt(r.getCreatedAt())
+                .createTime(r.getCreateTime())
                 .build();
     }
 
-    private PermissionVO toAdminPermissionVO(AdminPermission p) {
+    private PermissionVO toAdminPermissionVO(AdminPermissionDO p) {
         return PermissionVO.builder()
-                .id(p.getId()).userType("ADMIN")
-                .code(p.getCode()).name(p.getName()).status(p.getStatus()).build();
+                .id(p.getId())
+                .userType("ADMIN")
+                .code(p.getCode())
+                .name(p.getName())
+                .status(p.getStatus() == null ? null : p.getStatus().intValue())
+                .build();
     }
 
-    private PermissionVO toClientPermissionVO(ClientPermission p) {
+    private PermissionVO toClientPermissionVO(ClientPermissionDO p) {
         return PermissionVO.builder()
-                .id(p.getId()).userType("CLIENT")
-                .code(p.getCode()).name(p.getName()).status(p.getStatus()).build();
+                .id(p.getId())
+                .userType("CLIENT")
+                .code(p.getCode())
+                .name(p.getName())
+                .status(p.getStatus() == null ? null : p.getStatus().intValue())
+                .build();
     }
 }

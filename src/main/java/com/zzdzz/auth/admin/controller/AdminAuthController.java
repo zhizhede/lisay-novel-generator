@@ -1,8 +1,8 @@
 package com.zzdzz.auth.admin.controller;
 
-import com.zzdzz.auth.admin.dto.AdminLoginResp;
+import com.zzdzz.auth.admin.api.vo.AdminLoginResp;
 import com.zzdzz.auth.admin.service.AdminAuthService;
-import com.zzdzz.auth.common.dto.LoginReq;
+import com.zzdzz.auth.admin.api.form.LoginReq;
 import com.zzdzz.common.result.Result;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;

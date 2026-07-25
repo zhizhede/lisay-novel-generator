@@ -1,10 +1,10 @@
 package com.zzdzz.auth.admin.controller;
 
-import com.zzdzz.auth.admin.dto.PermissionVO;
-import com.zzdzz.auth.admin.dto.RoleFormReq;
-import com.zzdzz.auth.admin.dto.RoleVO;
+import com.zzdzz.auth.admin.api.form.RoleFormReq;
+import com.zzdzz.auth.admin.api.vo.PermissionVO;
+import com.zzdzz.auth.admin.api.vo.RoleVO;
 import com.zzdzz.auth.admin.service.AdminRoleManageService;
-import com.zzdzz.auth.common.dto.PageResp;
+import com.zzdzz.common.api.vo.PageResp;
 import com.zzdzz.common.annotation.RequiresPermission;
 import com.zzdzz.common.result.Result;
 import jakarta.validation.Valid;

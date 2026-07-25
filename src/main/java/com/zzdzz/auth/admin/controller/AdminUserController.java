@@ -1,10 +1,10 @@
 package com.zzdzz.auth.admin.controller;
 
-import com.zzdzz.auth.admin.dto.ResetPasswordResp;
-import com.zzdzz.auth.admin.dto.UserFormReq;
-import com.zzdzz.auth.admin.dto.UserVO;
+import com.zzdzz.auth.admin.api.form.UserFormReq;
+import com.zzdzz.auth.admin.api.vo.ResetPasswordResp;
+import com.zzdzz.auth.admin.api.vo.UserVO;
 import com.zzdzz.auth.admin.service.AdminUserManageService;
-import com.zzdzz.auth.common.dto.PageResp;
+import com.zzdzz.common.api.vo.PageResp;
 import com.zzdzz.common.annotation.RequiresPermission;
 import com.zzdzz.common.result.Result;
 import jakarta.validation.Valid;
