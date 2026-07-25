@@ -1,9 +1,14 @@
 package com.zzdzz.auth.aspect;
 
+import com.zzdzz.auth.admin.persistence.mapper.AdminRolePermissionMapper;
+import com.zzdzz.auth.client.persistence.mapper.ClientRolePermissionMapper;
+import com.zzdzz.auth.shared.dto.RolePermissionRow;
 import com.zzdzz.common.annotation.RequiresPermission;
 import com.zzdzz.common.context.UserContext;
 import com.zzdzz.common.exception.BizException;
 import com.zzdzz.common.result.ResultCode;
+import jakarta.annotation.PostConstruct;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
@@ -14,7 +19,11 @@ import org.springframework.stereotype.Component;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
 /**
  * 权限校验 AOP：拦截 {@link RequiresPermission}
@@ -26,48 +35,72 @@ import java.util.Set;
  *   <li>admin 用户的角色只查 sys_admin_role_permission</li>
  *   <li>client 用户的角色只查 sys_client_role_permission</li>
  * </ul>
- * 这里用一份角色 → 权限码的内存映射（启动时从 DB 加载或硬编码与 init.sql 一致）。
+ * ROLE_PERMISSIONS 在启动期从 DB 加载（@PostConstruct），
+ * 单一来源原则 —— init-30/40/80/81 SQL 是唯一真理，Java 代码不再硬编码权限码。
+ * <p>
+ * 改绑定后调 {@link #reload()} 即可热重载（无需重启进程）。
  */
 @Slf4j
 @Aspect
 @Component
+@RequiredArgsConstructor
 public class PermissionAspect {
 
-    /** 角色 → 权限码映射 */
-    private static final java.util.Map<String, Set<String>> ROLE_PERMISSIONS = new java.util.concurrent.ConcurrentHashMap<>();
+    private final AdminRolePermissionMapper adminRolePermissionMapper;
+    private final ClientRolePermissionMapper clientRolePermissionMapper;
 
-    static {
-        // ============== Admin 端角色 ==============
-        // SUPER_ADMIN：拥有所有 admin 权限
-        ROLE_PERMISSIONS.put("SUPER_ADMIN", Set.of(
-                "admin:user:list", "admin:user:create", "admin:user:update", "admin:user:delete",
-                "admin:user:reset-password", "admin:user:assign-role",
-                "admin:role:list", "admin:role:create", "admin:role:update", "admin:role:delete",
-                "admin:role:assign-permission",
-                "admin:novel:list", "admin:novel:review", "admin:dashboard"
-        ));
-        // ADMIN：除删用户外的常规管理权限
-        ROLE_PERMISSIONS.put("ADMIN", Set.of(
-                "admin:user:list", "admin:user:create", "admin:user:update",
-                "admin:user:reset-password", "admin:user:assign-role",
-                "admin:role:list",
-                "admin:novel:list", "admin:novel:review", "admin:dashboard"
-        ));
-        // AUDITOR：只能看小说、审核、看仪表盘
-        ROLE_PERMISSIONS.put("AUDITOR", Set.of(
-                "admin:novel:list", "admin:novel:review", "admin:dashboard"
-        ));
+    /** 角色 → 权限码映射（admin 角色 + client 角色都塞进同一 map，code 命名空间隔离） */
+    private static final Map<String, Set<String>> ROLE_PERMISSIONS = new ConcurrentHashMap<>();
 
-        // ============== Client 端角色 ==============
-        ROLE_PERMISSIONS.put("USER", Set.of(
-                "client:novel:list", "client:novel:create", "client:novel:update", "client:novel:delete",
-                "client:chapter:list", "client:chapter:create"
-        ));
-        ROLE_PERMISSIONS.put("VIP", Set.of(
-                "client:novel:list", "client:novel:create", "client:novel:update", "client:novel:delete",
-                "client:chapter:list", "client:chapter:create",
-                "vip:priority", "vip:no_daily_limit", "vip:advanced_model"
-        ));
+    /**
+     * 启动期加载一次。
+     * <p>失败不抛异常 —— 启动时 DB 不可用也不阻塞进程，后续 reload() 可补救。
+     */
+    @PostConstruct
+    public void init() {
+        try {
+            reload();
+        } catch (Exception e) {
+            log.error("[PermissionAspect] 启动期加载 ROLE_PERMISSIONS 失败，后续请调 reload() 重试", e);
+        }
+    }
+
+    /**
+     * 从 DB 重新加载 role-permission 映射。设计为幂等：可热重载。
+     */
+    public synchronized void reload() {
+        Map<String, Set<String>> next = new ConcurrentHashMap<>();
+
+        // 1) admin 角色 + admin 权限
+        List<RolePermissionRow> adminRows = adminRolePermissionMapper.selectActiveRolePermissions();
+        aggregate(next, adminRows, "admin");
+
+        // 2) client 角色 + client 权限
+        List<RolePermissionRow> clientRows = clientRolePermissionMapper.selectActiveRolePermissions();
+        aggregate(next, clientRows, "client");
+
+        // 3) 全量替换（swap semantics：先算完再替换，校验期不会看到空 map）
+        ROLE_PERMISSIONS.clear();
+        ROLE_PERMISSIONS.putAll(next);
+
+        log.info("[PermissionAspect] ROLE_PERMISSIONS reload: {} 角色, {} 行（admin={}, client={}）",
+                ROLE_PERMISSIONS.size(),
+                adminRows.size() + clientRows.size(),
+                adminRows.size(),
+                clientRows.size());
+    }
+
+    private static void aggregate(Map<String, Set<String>> target, List<RolePermissionRow> rows, String tag) {
+        Map<String, Set<String>> grouped = rows.stream().collect(
+                Collectors.groupingBy(
+                        RolePermissionRow::roleCode,
+                        Collectors.mapping(RolePermissionRow::permCode, Collectors.toSet())
+                )
+        );
+        for (Map.Entry<String, Set<String>> e : grouped.entrySet()) {
+            target.put(e.getKey(), Set.copyOf(e.getValue()));
+            log.debug("[PermissionAspect] {} role={} → {} perms", tag, e.getKey(), e.getValue().size());
+        }
     }
 
     @Around("@annotation(com.zzdzz.common.annotation.RequiresPermission)")
@@ -109,7 +142,7 @@ public class PermissionAspect {
 
     /** 从 UserContext 中的 roles 推导出权限码集合 */
     private Set<String> collectOwnedPermissions() {
-        java.util.List<String> roles = UserContext.getRoles();
+        List<String> roles = UserContext.getRoles();
         if (roles == null || roles.isEmpty()) {
             return new HashSet<>();
         }

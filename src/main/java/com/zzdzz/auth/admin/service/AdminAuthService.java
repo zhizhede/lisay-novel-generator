@@ -44,7 +44,7 @@ public class AdminAuthService {
                         .eq(AdminUserDO::getDeleted, (short) 0));
 
         String plain = passwordUtil.decryptInput(password);
-        if (user == null || !passwordUtil.verify(plain, user.getPassword())) {
+        if (user == null || !passwordUtil.verify(plain, user.getPasswordHash())) {
             throw new BizException(ResultCode.PASSWORD_ERROR);
         }
         if (user.getStatus() != null && user.getStatus() == (short) 0) {

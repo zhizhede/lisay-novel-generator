@@ -131,7 +131,7 @@ public class AdminUserManageService {
             ensureAdminUsernameUnique(req.getUsername(), null);
             AdminUserDO u = new AdminUserDO();
             u.setUsername(req.getUsername());
-            u.setPassword(passwordUtil.hash(req.getPassword()));
+            u.setPasswordHash(passwordUtil.hash(req.getPassword()));
             u.setNickname(req.getNickname());
             u.setEmail(req.getEmail());
             u.setPhone(req.getPhone());
@@ -145,7 +145,7 @@ public class AdminUserManageService {
             ensureClientUsernameUnique(req.getUsername(), null);
             ClientUserDO u = new ClientUserDO();
             u.setUsername(req.getUsername());
-            u.setPassword(passwordUtil.hash(req.getPassword()));
+            u.setPasswordHash(passwordUtil.hash(req.getPassword()));
             u.setNickname(req.getNickname());
             u.setEmail(req.getEmail());
             u.setPhone(req.getPhone());
@@ -175,7 +175,7 @@ public class AdminUserManageService {
                 u.setStatus(req.getStatus().shortValue());
             }
             if (req.getPassword() != null && !req.getPassword().isBlank()) {
-                u.setPassword(passwordUtil.hash(req.getPassword()));
+                u.setPasswordHash(passwordUtil.hash(req.getPassword()));
                 refreshTokenService.revokeAll(id, "ADMIN");
             }
             // updatedBy/updateTime 由 MetaObjectHandler 自动填充
@@ -191,7 +191,7 @@ public class AdminUserManageService {
             u.setPhone(req.getPhone());
             if (req.getStatus() != null) u.setStatus(req.getStatus().shortValue());
             if (req.getPassword() != null && !req.getPassword().isBlank()) {
-                u.setPassword(passwordUtil.hash(req.getPassword()));
+                u.setPasswordHash(passwordUtil.hash(req.getPassword()));
                 refreshTokenService.revokeAll(id, "CLIENT");
             }
             clientUserMapper.updateById(u);
@@ -229,12 +229,12 @@ public class AdminUserManageService {
         String newPassword = RandomUtil.randomString(12);
         if ("ADMIN".equals(userType)) {
             AdminUserDO u = loadAdminUser(id);
-            u.setPassword(passwordUtil.hash(newPassword));
+            u.setPasswordHash(passwordUtil.hash(newPassword));
             adminUserMapper.updateById(u);
             refreshTokenService.revokeAll(id, "ADMIN");
         } else if ("CLIENT".equals(userType)) {
             ClientUserDO u = loadClientUser(id);
-            u.setPassword(passwordUtil.hash(newPassword));
+            u.setPasswordHash(passwordUtil.hash(newPassword));
             clientUserMapper.updateById(u);
             refreshTokenService.revokeAll(id, "CLIENT");
         } else {
