@@ -3,6 +3,8 @@ import { useRouter, useRoute } from 'vue-router'
 import {
   User,
   Lock,
+  Connection,
+  Cpu,
   InfoFilled,
   SwitchButton,
 } from '@element-plus/icons-vue'
@@ -12,9 +14,11 @@ const router = useRouter()
 const route = useRoute()
 
 const menus = [
-  { path: '/users',     title: '用户管理',   icon: User },
-  { path: '/roles',     title: '角色管理',   icon: Lock },
-  { path: '/about',     title: '关于',       icon: InfoFilled },
+  { path: '/users',             title: '用户管理',        icon: User },
+  { path: '/roles',             title: '角色管理',        icon: Lock },
+  { path: '/admin/ai/provider', title: 'AI Provider',   icon: Connection },
+  { path: '/admin/ai/model',    title: 'AI Model',      icon: Cpu },
+  { path: '/about',             title: '关于',            icon: InfoFilled },
 ]
 
 const adminName = localStorage.getItem('adminName') || '管理员'

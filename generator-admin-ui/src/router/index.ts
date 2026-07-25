@@ -25,6 +25,18 @@ const routes: RouteRecordRaw[] = [
     meta: { title: '角色管理', icon: 'Lock' },
   },
   {
+    path: '/admin/ai/provider',
+    name: 'AiProviderManagement',
+    component: () => import('@/views/AiProviderManagement.vue'),
+    meta: { title: 'AI Provider 管理', icon: 'Connection' },
+  },
+  {
+    path: '/admin/ai/model',
+    name: 'AiModelManagement',
+    component: () => import('@/views/AiModelManagement.vue'),
+    meta: { title: 'AI Model 管理', icon: 'Cpu' },
+  },
+  {
     path: '/about',
     name: 'About',
     component: () => import('@/views/About.vue'),

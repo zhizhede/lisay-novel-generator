@@ -15,6 +15,12 @@ const routes: RouteRecordRaw[] = [
     meta: { title: '小说生成', icon: 'EditPen' },
   },
   {
+    path: '/my-ai-config',
+    name: 'MyAiConfig',
+    component: () => import('@/views/MyAiConfig.vue'),
+    meta: { title: '我的 AI 配置', icon: 'Tools' },
+  },
+  {
     path: '/about',
     name: 'About',
     component: () => import('@/views/About.vue'),

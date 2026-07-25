@@ -2,12 +2,14 @@
 import {
   House,
   EditPen,
+  Tools,
   InfoFilled,
 } from '@element-plus/icons-vue'
 
 const menus = [
   { path: '/', title: '首页', icon: House },
   { path: '/generate', title: '小说生成', icon: EditPen },
+  { path: '/my-ai-config', title: '我的 AI 配置', icon: Tools },
   { path: '/about', title: '关于', icon: InfoFilled },
 ]
 </script>
