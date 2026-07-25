@@ -19,22 +19,56 @@
 --  执行方式：psql -v ON_ERROR_STOP=1 -f migrate-1-统一软删除规范.sql
 -- ============================================================
 
--- §1. 加 deleted 列（4 张表）---
+-- §1. 加 deleted 列（4 张表，空 DB 安全：FOREACH + EXCEPTION 守卫）---
 DO $$ BEGIN RAISE NOTICE 'migrate-1 §1 加 deleted 列 开始'; END $$;
 
-ALTER TABLE ai_skill_definition  ADD COLUMN IF NOT EXISTS deleted SMALLINT NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1));
-ALTER TABLE ai_tool_definition   ADD COLUMN IF NOT EXISTS deleted SMALLINT NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1));
-ALTER TABLE ai_audit_log         ADD COLUMN IF NOT EXISTS deleted SMALLINT NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1));
-ALTER TABLE ai_config_audit_log  ADD COLUMN IF NOT EXISTS deleted SMALLINT NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1));
+DO $m1$
+DECLARE
+    tbl TEXT;
+BEGIN
+    FOREACH tbl IN ARRAY ARRAY[
+        'ai_skill_definition',
+        'ai_tool_definition',
+        'ai_audit_log',
+        'ai_config_audit_log'
+    ] LOOP
+        BEGIN
+            EXECUTE format(
+                'ALTER TABLE %I ADD COLUMN IF NOT EXISTS deleted SMALLINT NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1))',
+                tbl
+            );
+            RAISE NOTICE 'migrate-1 §1 加 deleted ✓ %', tbl;
+        EXCEPTION WHEN undefined_table THEN
+            RAISE NOTICE 'migrate-1 §1 跳过：% 不存在（空 DB）', tbl;
+        END;
+    END LOOP;
+END $m1$;
 
--- §2. 加 status SMALLINT 列（4 张表）---
+-- §2. 加 status SMALLINT 列（4 张表，空 DB 安全：FOREACH + EXCEPTION 守卫）---
 -- 已用新 DDL 建表的，status SMALLINT 已存在，ADD COLUMN IF NOT EXISTS 自动跳过
 DO $$ BEGIN RAISE NOTICE 'migrate-1 §2 加 status SMALLINT 列 开始'; END $$;
 
-ALTER TABLE ai_skill_definition  ADD COLUMN IF NOT EXISTS status SMALLINT NOT NULL DEFAULT 1 CHECK (status IN (0, 1));
-ALTER TABLE ai_tool_definition   ADD COLUMN IF NOT EXISTS status SMALLINT NOT NULL DEFAULT 1 CHECK (status IN (0, 1));
-ALTER TABLE ai_audit_log         ADD COLUMN IF NOT EXISTS status SMALLINT NOT NULL DEFAULT 1 CHECK (status IN (0, 1));
-ALTER TABLE ai_config_audit_log  ADD COLUMN IF NOT EXISTS status SMALLINT NOT NULL DEFAULT 1 CHECK (status IN (0, 1));
+DO $m2$
+DECLARE
+    tbl TEXT;
+BEGIN
+    FOREACH tbl IN ARRAY ARRAY[
+        'ai_skill_definition',
+        'ai_tool_definition',
+        'ai_audit_log',
+        'ai_config_audit_log'
+    ] LOOP
+        BEGIN
+            EXECUTE format(
+                'ALTER TABLE %I ADD COLUMN IF NOT EXISTS status SMALLINT NOT NULL DEFAULT 1 CHECK (status IN (0, 1))',
+                tbl
+            );
+            RAISE NOTICE 'migrate-1 §2 加 status ✓ %', tbl;
+        EXCEPTION WHEN undefined_table THEN
+            RAISE NOTICE 'migrate-1 §2 跳过：% 不存在（空 DB）', tbl;
+        END;
+    END LOOP;
+END $m2$;
 
 -- §3. 改字段名 created_at → create_time, updated_at → update_time---
 DO $$ BEGIN RAISE NOTICE 'migrate-1 §3 改字段名 开始'; END $$;
@@ -148,10 +182,10 @@ BEGIN
     END IF;
 END $migrate_status$;
 
--- §5. 加 update_time 自动刷新触发器---
+-- §5. 加 update_time 自动刷新触发器（空 DB 安全：FOREACH + EXCEPTION 守卫）---
 DO $$ BEGIN RAISE NOTICE 'migrate-1 §5 加 update_time 触发器 开始'; END $$;
 
--- 通用触发器函数（4 张表共用）
+-- 通用触发器函数（4 张表共用，CREATE OR REPLACE 幂等，不依赖表存在性）
 CREATE OR REPLACE FUNCTION trg_set_update_time()
 RETURNS TRIGGER AS $$
 BEGIN
@@ -160,26 +194,30 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
--- 给 4 张表加触发器
-DROP TRIGGER IF EXISTS set_update_time ON ai_skill_definition;
-CREATE TRIGGER set_update_time
-    BEFORE UPDATE ON ai_skill_definition
-    FOR EACH ROW EXECUTE FUNCTION trg_set_update_time();
-
-DROP TRIGGER IF EXISTS set_update_time ON ai_tool_definition;
-CREATE TRIGGER set_update_time
-    BEFORE UPDATE ON ai_tool_definition
-    FOR EACH ROW EXECUTE FUNCTION trg_set_update_time();
-
-DROP TRIGGER IF EXISTS set_update_time ON ai_audit_log;
-CREATE TRIGGER set_update_time
-    BEFORE UPDATE ON ai_audit_log
-    FOR EACH ROW EXECUTE FUNCTION trg_set_update_time();
-
-DROP TRIGGER IF EXISTS set_update_time ON ai_config_audit_log;
-CREATE TRIGGER set_update_time
-    BEFORE UPDATE ON ai_config_audit_log
-    FOR EACH ROW EXECUTE FUNCTION trg_set_update_time();
+-- 给 4 张表加触发器（FOREACH + EXCEPTION 守卫：表不存在则 RAISE NOTICE 跳过，不致死脚本）
+DO $m5$
+DECLARE
+    tbl TEXT;
+BEGIN
+    FOREACH tbl IN ARRAY ARRAY[
+        'ai_skill_definition',
+        'ai_tool_definition',
+        'ai_audit_log',
+        'ai_config_audit_log'
+    ] LOOP
+        BEGIN
+            EXECUTE format('DROP TRIGGER IF EXISTS set_update_time ON %I', tbl);
+            EXECUTE format(
+                'CREATE TRIGGER set_update_time BEFORE UPDATE ON %I '
+                'FOR EACH ROW EXECUTE FUNCTION trg_set_update_time()',
+                tbl
+            );
+            RAISE NOTICE 'migrate-1 §5 触发器装 ✓ %', tbl;
+        EXCEPTION WHEN undefined_table THEN
+            RAISE NOTICE 'migrate-1 §5 跳过：% 不存在（空 DB）', tbl;
+        END;
+    END LOOP;
+END $m5$;
 
 -- §6. ai_tool_definition 删除冗余 enabled 字段---
 DO $$ BEGIN RAISE NOTICE 'migrate-1 §6 删除冗余 enabled 字段 开始'; END $$;

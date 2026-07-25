@@ -25,37 +25,8 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
---  批量装触发器（15 张业务表：11 sys_* + 4 ai_*）
-DO $$
-DECLARE
-    t TEXT;
-BEGIN
-    FOREACH t IN ARRAY ARRAY[
-        'sys_admin_user',
-        'sys_admin_role',
-        'sys_admin_user_role',
-        'sys_admin_permission',
-        'sys_admin_role_permission',
-        'sys_client_user',
-        'sys_client_role',
-        'sys_client_user_role',
-        'sys_client_permission',
-        'sys_client_role_permission',
-        'sys_refresh_token',
-        'ai_skill_definition',
-        'ai_tool_definition',
-        'ai_knowledge_chunk',
-        'ai_audit_log'
-    ]
-    LOOP
-        EXECUTE format('DROP TRIGGER IF EXISTS set_update_time ON %I', t);
-        EXECUTE format(
-            'CREATE TRIGGER set_update_time BEFORE UPDATE ON %I '
-            'FOR EACH ROW EXECUTE FUNCTION trg_set_update_time()',
-            t
-        );
-    END LOOP;
-END $$;
+-- ★ 触发器块已迁移到 §九 末尾（在所有表建好之后再装，避免表不存在导致失败）
+DO $$ BEGIN RAISE NOTICE 'init-1 §零 trigger block deferred to §九'; END $$;
 --  非空 DB 重置场景请先跑 cleanup-1-清理P2资源.sql（同目录）
 --
 --  一次性执行：psql -U postgres -d novel_generator -v ON_ERROR_STOP=1 -f init.sql
@@ -89,7 +60,7 @@ DO $$ BEGIN RAISE NOTICE 'init.sql §一 Admin 端（管理员）开始'; END $$
 
 -- 1. admin 端用户表
 CREATE TABLE IF NOT EXISTS sys_admin_user (
-    id                BIGINT PRIMARY KEY,
+    id                BIGSERIAL PRIMARY KEY,
     username          VARCHAR(50)  NOT NULL,
     password          VARCHAR(100) NOT NULL,           -- BCrypt hash
     nickname          VARCHAR(50),
@@ -102,7 +73,7 @@ CREATE TABLE IF NOT EXISTS sys_admin_user (
     created_by        BIGINT,
     create_time       TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     updated_by        BIGINT,
-    update_time       TIMESTAMPTZ,
+    update_time       TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     deleted           SMALLINT     NOT NULL DEFAULT 0
 );
 -- partial unique：软删除后允许重新创建同名 username
@@ -193,7 +164,7 @@ DO $$ BEGIN RAISE NOTICE 'init.sql §二 Client 端（用户端）开始'; END $
 
 -- 6. client 端用户表
 CREATE TABLE IF NOT EXISTS sys_client_user (
-    id                BIGINT PRIMARY KEY,
+    id                BIGSERIAL PRIMARY KEY,
     username          VARCHAR(50)  NOT NULL,
     password          VARCHAR(100) NOT NULL,
     nickname          VARCHAR(50),
@@ -206,7 +177,7 @@ CREATE TABLE IF NOT EXISTS sys_client_user (
     created_by        BIGINT,
     create_time       TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     updated_by        BIGINT,
-    update_time       TIMESTAMPTZ,
+    update_time       TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     deleted           SMALLINT     NOT NULL DEFAULT 0
 );
 -- partial unique：软删除后允许重新创建同名 username
@@ -294,7 +265,7 @@ DO $$ BEGIN RAISE NOTICE 'init.sql §三 Refresh Token（共享）开始'; END $
 -- ============================================================
 
 CREATE TABLE IF NOT EXISTS sys_refresh_token (
-    id          BIGINT PRIMARY KEY,
+    id          BIGSERIAL PRIMARY KEY,
     user_id     BIGINT       NOT NULL,
     user_type   VARCHAR(20)  NOT NULL,               -- ADMIN 或 CLIENT
     token       VARCHAR(100) NOT NULL,
@@ -575,7 +546,7 @@ CREATE TABLE IF NOT EXISTS ai_knowledge_chunk (
     created_by   BIGINT       NULL,
     updated_by   BIGINT       NULL,
     deleted      SMALLINT     NOT NULL DEFAULT 0
-                 CHECK (deleted IN (0, 1)),
+                 CHECK (deleted IN (0, 1))
 
     -- partial unique：软删除后允许重新插入同一 (collection, doc_id, chunk_index) 三元组
 );
@@ -712,7 +683,7 @@ INSERT INTO ai_skill_definition (
  1, 1, 1,                                            -- max_tool_loop 0→1（满足 CHECK 1-20）
  NOW(), NOW(), 1, 1)
 
-ON CONFLICT (code) DO NOTHING;
+ON CONFLICT (code) WHERE deleted = 0 DO NOTHING;
 
 
 -- ============================================================
@@ -769,4 +740,39 @@ COMMENT ON COLUMN sys_refresh_token.deleted      IS '0=正常 1=软删除（审�
 
 
 -- P2-now 起 §九 §十 整段已拆出到 init-2-初始化AI配置.sql（同目录）
+
+-- ============================================================
+--  §九、update_time 触发器集中安装（从原 §零 L29-L58 移来；此刻所有 15 张表已建好）
+-- ============================================================
+DO $$
+DECLARE
+    t TEXT;
+BEGIN
+    FOREACH t IN ARRAY ARRAY[
+        'sys_admin_user',
+        'sys_admin_role',
+        'sys_admin_user_role',
+        'sys_admin_permission',
+        'sys_admin_role_permission',
+        'sys_client_user',
+        'sys_client_role',
+        'sys_client_user_role',
+        'sys_client_permission',
+        'sys_client_role_permission',
+        'sys_refresh_token',
+        'ai_skill_definition',
+        'ai_tool_definition',
+        'ai_knowledge_chunk',
+        'ai_audit_log'
+    ] LOOP
+        EXECUTE format('DROP TRIGGER IF EXISTS set_update_time ON %I', t);
+        EXECUTE format(
+            'CREATE TRIGGER set_update_time BEFORE UPDATE ON %I '
+            'FOR EACH ROW EXECUTE FUNCTION trg_set_update_time()',
+            t
+        );
+    END LOOP;
+END $$;
+
+DO $$ BEGIN RAISE NOTICE 'init-1 §九 触发器集中安装完成 ✓ (15 张表)'; END $$;
 

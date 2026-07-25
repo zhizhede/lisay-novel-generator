@@ -27,7 +27,7 @@ INSERT INTO ai_provider_config (
 ) VALUES (
     'openai-compatible',
     'https://api.openai.com/v1',
-    '<YOUR_REAL_API_KEY>',                    -- ★ 替换为真实 key
+    'sk-test-validation-only-do-not-use-as-real-key-XYZ123',                    -- ★ 替换为真实 key（本次验证用 fake）
     'gpt-4o-mini',
     60000,
     1,
@@ -36,14 +36,14 @@ INSERT INTO ai_provider_config (
 
 -- 2. Model 示例
 INSERT INTO ai_model_config (
-    model_code, provider_code, model_type, max_tokens, priority, status, is_default
+    model_code, model_name, provider_code, model_type, max_tokens, priority, status, is_default
 ) VALUES
     -- 默认 CHAT（每 model_type 至多 1 行 is_default=1，由部分唯一索引强制）
-    ('gpt-4o-mini', 'openai-compatible', 'CHAT', 16384, 10, 1, 1),
+    ('gpt-4o-mini',              'gpt-4o-mini',              'openai-compatible', 'CHAT', 16384, 10, 1, 1),
     -- 备用 CHAT（priority 20 = 较低优先级）
-    ('gpt-4o',      'openai-compatible', 'CHAT', 8192,  20, 1, 0),
+    ('gpt-4o',                   'gpt-4o',                   'openai-compatible', 'CHAT', 8192,  20, 1, 0),
     -- 默认 EMBED
-    ('text-embedding-3-small', 'openai-compatible', 'EMBED', 8192, 10, 1, 1)
+    ('text-embedding-3-small',   'text-embedding-3-small',   'openai-compatible', 'EMBED', 8192, 10, 1, 1)
 ON CONFLICT (model_code) DO NOTHING;
 
 -- 3. 验证（跑完应当看到 providers_enabled=1, models_enabled=3,
@@ -59,3 +59,24 @@ UNION ALL
 SELECT 'default_chat_models',          COUNT(*) FROM ai_model_config     WHERE model_type = 'CHAT' AND is_default = 1 AND deleted = 0
 UNION ALL
 SELECT 'default_embed_models',         COUNT(*) FROM ai_model_config     WHERE model_type = 'EMBED' AND is_default = 1 AND deleted = 0;
+
+-- ============================================================
+--  §3、占位符守卫（BUG4 修复：拒绝未替换的 <YOUR_REAL_API_KEY>）
+--  检测 ai_provider_config.api_key 是否仍是字面量占位符
+--  若有 → RAISE EXCEPTION 阻塞；若无 → RAISE NOTICE 通过
+-- ============================================================
+DO $seed_check$
+DECLARE
+    bad_count INTEGER;
+BEGIN
+    SELECT COUNT(*) INTO bad_count
+      FROM ai_provider_config
+     WHERE api_key = '<YOUR_REAL_API_KEY>';
+    IF bad_count > 0 THEN
+        RAISE EXCEPTION 'seed-1 拒绝继续：% 行 api_key 仍是占位符 <YOUR_REAL_API_KEY>，请编辑本脚本 L30 替换为真实 key', bad_count;
+    ELSE
+        RAISE NOTICE 'seed-1 §3 占位符守卫 ✓ api_key 已替换';
+    END IF;
+END $seed_check$;
+
+DO $$ BEGIN RAISE NOTICE 'seed-1 全部完成 ✓✓✓'; END $$;
