@@ -95,7 +95,12 @@ public enum ResultCode {
     AI_PROVIDER_DUPLICATE_CODE(4123, "Provider code 已存在"),
     AI_MODEL_NOT_FOUND(4124, "Model 不存在或未启用"),
     AI_MODEL_DUPLICATE_CODE(4125, "Model code 已存在"),
-    AI_MODEL_PROVIDER_MISMATCH(4126, "Model 引用了不存在的 Provider");
+    AI_MODEL_PROVIDER_MISMATCH(4126, "Model 引用了不存在的 Provider"),
+
+    // P2-now 用户级隔离（2026-07-26）
+    AI_CONFIG_MODEL_PRIVATE_FORBIDDEN(4127, "无权访问用户私有 Model"),
+    AI_CONFIG_PROVIDER_PRIVATE_FORBIDDEN(4128, "无权访问用户私有 Provider"),
+    AI_CONFIG_CONNECTIVITY_FAILED(4129, "连通性测试失败");
 
     private final int code;
     private final String message;
