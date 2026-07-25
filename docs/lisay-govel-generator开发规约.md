@@ -522,7 +522,175 @@ VO / FormReq 混放在 `auth/admin/dto/`。**新模块强制新规范，历史�
 
 ---
 
-## 5. 修订记录
+## 5. Git 提交规范
+
+采用 [Conventional Commits](https://www.conventionalcommits.org/)（Angular 规范），行业最广泛使用的事实标准。所有 commit 必须同时满足 §5.1 格式规范 + §5.2 原子性规范，缺一不可。
+
+### 5.1 Conventional Commits（约定式提交）
+
+#### 5.1.1 标准格式模板
+
+```
+<type>(<scope>): <subject>
+
+<空行>
+
+<body>
+
+<空行>
+
+<footer>
+```
+
+#### 5.1.2 type 变更类型（必填，固定取值）
+
+| 值 | 语义 | 示例 |
+|---|---|---|
+| `feat` | 新功能（feature） | 新增 skill 热 reload |
+| `fix` | 修复 bug | 修复 private 模型越权 |
+| `docs` | 仅修改文档 / 注释 | 补充规约 / README |
+| `style` | 代码格式调整（空格、分号、换行，不改动业务逻辑） | import 排序 |
+| `refactor` | 代码重构（无新功能、无 bug 修复） | 抽公共基类 |
+| `perf` | 性能优化 | 缓存命中率提升 |
+| `test` | 新增 / 修改单元测试、接口测试 | 补单元测试 |
+| `chore` | 构建脚本、依赖、工具配置修改 | `pom.xml` / `docker` / `.gitignore` |
+| `build` | 构建系统 / 外部依赖变更（与 `chore` 类似，常合并使用） | 升级 Spring Boot 版本 |
+| `ci` | CI 配置文件 / 脚本变更 | GitHub Actions / Jenkinsfile |
+| `revert` | 回滚之前的 commit | `revert: feat(skill): ...` |
+
+> **不发明新 type**：禁止 `feature` / `bug` / `update` / `misc` 等模糊取值，必须从上表选。
+
+#### 5.1.3 scope 作用域（选填，区分模块 / 表 / 功能）
+
+| scope | 说明 |
+|---|---|
+| `ai` | AI 框架整体变更（跨 ai-skill / ai-llm / ai-rag） |
+| `ai-skill` | Skill 模块 |
+| `ai-llm` | LLM 模块（model-router / provider / model config） |
+| `ai-model` | AI 模型配置（`ai_provider_config` / `ai_model_config` 表） |
+| `ai-rag` | RAG / 知识库 |
+| `auth-admin` | 后台管理员域 |
+| `auth-client` | 用户端域 |
+| `common` | common 公共模块 |
+| `sql` | DDL / DML 迁移脚本 |
+| `pom` | Maven 多模块 / 依赖管理 |
+| `docker` | 容器化 / 编排 |
+| `gitignore` | Git 忽略规则 |
+| `redis-cache` | Redis 缓存层 |
+| `model-router` | LLM 路由层 |
+
+示例：`feat(ai-model): 新增 scope_type、owner_user_id 隔离字段`
+
+#### 5.1.4 subject 简短描述（必填）
+
+- **50 字符以内**
+- **动词开头**（现在时）：`add` / `fix` / `optimize` / `refactor` / `remove` / `support` / `upgrade`
+- **不加句号**
+- **禁止中文长句、模糊描述**（不要写"改了点东西"）
+
+#### 5.1.5 body 详细描述（可选）
+
+- 写清楚**改动原因**、**实现逻辑**、**上下游影响**
+- 每条单独一行，**72 字符换行**
+- 用 `-` 列表化更清晰
+- 涉及数据库变更时，**必须**写明 DDL 文件路径 + 受影响表名
+
+示例：
+
+```
+feat(auth-admin): 实现 AdminUser DO 切基类
+
+- 11 个 auth 域 DO 统一 extends BaseAuditEntity
+- 类名加 DO 后缀：AdminUser → AdminUserDO
+- AuditMetaObjectHandler 从 UserContext.getUserId() 取 Long 类型
+- 删本地 @TableLogic（基类接管）
+- 跑 migrate-1-统一软删除规范.sql 重命名 created_at → create_time
+
+Refs: §3.5.6 迁移路径
+```
+
+#### 5.1.6 footer 尾部备注（可选）
+
+1. 关联需求 / 缺陷单号：`Closes #123` / `Fix #456` / `Refs #789`
+2. 破坏性变更：`BREAKING CHANGE: xxx`，**必须**写明迁移路径
+3. 共同作者：`Co-authored-by: Name <name@example.com>`
+
+### 5.2 原子性提交（Atomic Commits）
+
+每个 commit **只承载一个独立的逻辑变更**，便于 code review、cherry-pick、`git revert`、`git bisect` 二分定位。
+
+#### 5.2.1 核心原则（5 条）
+
+| # | 原则 | 解释 |
+|---|---|---|
+| 1 | **一个 commit = 一件事** | 一个新功能 / 一个 bug 修复 / 一次重构 / 一次依赖升级，不混搭 |
+| 2 | **提交后项目可构建** | commit 完成后 `mvn compile` 必须通过，不留"半成品状态"进版本库 |
+| 3 | **提交后测试可运行** | 涉及业务逻辑必须有对应测试通过；纯文档 / 注释 / 配置变更不强制 |
+| 4 | **不混入无关改动** | 顺手做的格式化 / IDE 调整 / 顺手优化要么独立成 commit，要么拆 PR |
+| 5 | **粒度适中，不要过碎** | 一个完整特性可拆 3~8 个 commit；过细（如每行一次 commit）反而增加 review 成本 |
+
+#### 5.2.2 拆分粒度指南
+
+| 场景 | 推荐拆法 |
+|---|---|
+| 涉及 DO 重构 + Service 调用点 + Controller 接口变更 | **拆 3 个 commit**：① 新建 DO / 重构基类 ② 替换 Service 调用 ③ Controller 切换 |
+| SQL 迁移 + Java 实体 + Handler + 业务代码 | **拆 4 个 commit**：① DDL 迁移脚本 ② Entity 切基类 ③ Handler 接入 ④ 业务上线 |
+| 升级依赖 + 配套代码调整 | **拆 2 个 commit**：① 仅 `pom.xml` 版本号 ② 业务代码适配 |
+| 修 bug 同时引入新 feature | **拆 2 个 commit**：① 先 fix ② 再 feat，禁止合一次 |
+| PR review 中要求"顺便改的小问题" | **独立 commit**（fix / style 单独一条），不要塞进主 commit |
+| 批量重命名（包路径迁移） | **按业务域拆 commit**，每个域一个，不要一次 commit 跨 5 个域 |
+
+#### 5.2.3 反面错误示例（禁止）
+
+| 反面写法 | 为什么错 |
+|---|---|
+| `git commit -m "更新代码"` | 模糊无意义，无 type / scope |
+| `git commit -m "新增模型隔离"` | 无 type 分类 |
+| `git commit -m "fix: 修复路由缓存bug."` | 结尾带句号 |
+| `git commit -m "feat: 改了很多东西"` | subject 模糊，无法回溯 |
+| 一个 commit 同时改 DDL + Entity + Service + Controller + 文档 + 测试 | 原子性破环，无法 `git revert` / cherry-pick |
+| 一个 commit 把 5 个不相关 bug fix 合并提交 | review 困难，bisect 定位困难 |
+| 提交后 `mvn compile` 失败 / 测试红 | 半成品状态，污染 main 分支 |
+| commit 信息与实际改动不符（如 `fix: ...` 实际是 `feat`） | 历史追溯失真 |
+
+### 5.3 配套工具（规范落地）
+
+| 工具 | 作用 | 接入位置 |
+|---|---|---|
+| `commitlint` + `@commitlint/config-conventional` | 提交时校验格式，**不合规禁止提交** | 配 Husky `commit-msg` 钩子 |
+| `Husky` | Git 钩子管理工具 | `package.json` → `husky install` |
+| `lint-staged` | 仅对暂存区文件跑 lint / format，防止误改未暂存文件 | 配 Husky `pre-commit` 钩子 |
+| `cz-git` / `commitizen` | 交互式命令行，菜单化生成标准 commit 信息 | 配 `git cz` 别名替代 `git commit` |
+
+**最小化落地（推荐）**：
+
+- 后端纯 Maven 项目可仅配 `commitlint` + `Husky`（`pre-commit` 钩子调用 commitlint CLI）
+- 前端 Vue / TS 项目配合 `lint-staged` + ESLint + Prettier 自动格式化
+
+> 当前进度（P2-now）：**尚未接入 Husky / commitlint**，PR review 阶段人工核对 §5.1 + §5.2；P3 计划用 Husky + commitlint 强制落地。
+
+### 5.4 PR 自检清单（reviewer 必查）
+
+每次 PR 涉及 commit 历史（squash / rebase / merge），**必须**核对：
+
+- [ ] commit 信息符合 §5.1 格式（`<type>(<scope>): <subject>`）？
+- [ ] `type` 取值在 §5.1.2 固定 11 取值内（不发明新词）？
+- [ ] `scope` 取值符合 §5.1.3 模块表（不发明新 scope）？
+- [ ] `subject` 50 字符内、动词开头、无句号？
+- [ ] 涉及业务改动时 `body` 写清了"为什么 / 怎么改 / 影响面"？
+- [ ] 涉及数据库变更时 `body` 写明 DDL 文件路径 + 受影响表名？
+- [ ] `footer` 关联了 issue / 缺陷单号（`Closes #xxx` / `Fix #xxx`）？
+- [ ] 涉及破坏性变更时写了 `BREAKING CHANGE: ...` + 迁移路径？
+- [ ] **原子性**：一个 commit 只承载一个独立逻辑变更（详见 §5.2）？
+- [ ] 提交后项目可编译（`mvn compile` / `pnpm build` 通过）？
+- [ ] 没有把无关改动（顺手格式化 / 顺手优化）混入主 commit？
+- [ ] `git log --oneline` 历史可读性强（不出现"update"、"fix bug"等模糊描述）？
+
+**违反任一项的 PR 直接打回，要求修改 commit 信息或拆分 commit 后再 review。**
+
+---
+
+## 6. 修订记录
 
 | 日期 | 修订 |
 |---|---|
@@ -532,3 +700,4 @@ VO / FormReq 混放在 `auth/admin/dto/`。**新模块强制新规范，历史�
 | 2026-07-25 | 新增 §3.2.7"为什么需要 persistence 这一层"：把 5 条设计依据（命名边界 / 依赖方向 / 未来扩展 / 反模式抑制 / 生态共识）固化到规范，避免 PR 评审反复回答 |
 | 2026-07-25 | §3 数据库实体命名统一为 `<TableName>DO` 后缀（Data Object，阿里 Java 开发手册规范）；§3.1 / §3.3 / §3.5 全文 Entity 提法同步替换为 DO；§4 加 P2 过渡条款明确 P1 历史 POJO 在切基类 / 业务改版 / 包迁移时同步加 DO 后缀；§3 表格扩展 VO / QueryDTO / DetailDTO 完整语义化说明 |
 | 2026-07-25 | **PR-1 落地**（auth 域 11 DO 切基类）：§3.5.2 字段类型表更新（`createdBy/updatedBy` `String`/`VARCHAR(64)` → `Long`/`BIGINT`，保留用户 ID 审计追溯能力）；§3.5.3 基类模板 + §3.5.7 MetaObjectHandler 模板同步改为从 `UserContext.getUserId()` 取 `Long`；§3.2.6 PR 自检清单新增 2 条（基类字段类型对齐 + 中间表 partial unique index）；新增 §3.5.9 中间表 exception 条款（4 条硬约束：必须继承基类 + partial unique index + 业务走 `delete*` 软删除 + 历史迁移触发时机）；项目系统名同步由 `novel-generator` 改名为 `lisay-govel-generator`（pom.xml / application.yml / README / Java 模块标识） |
+| 2026-07-26 | 新增 §5 Git 提交规范（Angular Conventional Commits 行业标准）：§5.1 标准格式 / type 11 种取值 / scope 模块表 / subject / body / footer；§5.2 原子性提交（5 条核心原则 + 6 种拆分粒度指南 + 8 种反面错误示例）；§5.3 配套工具（commitlint + Husky + lint-staged + cz-git / commitizen）；§5.4 PR 自检清单 12 条（reviewer 必查）。原"修订记录"顺延为 §6 |
