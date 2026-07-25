@@ -1,4 +1,4 @@
-package com.zzdzz.ai.controller;
+package com.zzdzz.ai.api.form;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -8,7 +8,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Skill 调用入参 DTO（HTTP 层）。
+ * Skill 调用入参（HTTP 层）。
  *
  * <p>与 SkillRequest 解耦：Controller 负责 DTO → SkillRequest 转换 + 输入防护。
  */

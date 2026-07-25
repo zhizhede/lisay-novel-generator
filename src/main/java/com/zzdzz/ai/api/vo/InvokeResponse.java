@@ -1,39 +1,39 @@
-package com.zzdzz.ai.controller;
+package com.zzdzz.ai.api.vo;
 
 import com.zzdzz.ai.skill.model.SkillResponse;
 import lombok.Builder;
-import lombok.Data;
+import lombok.Value;
 
-import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 
 /**
- * Skill 调用返回 DTO（HTTP 层）。
+ * Skill 调用返回（HTTP 层）。
  *
  * <p>2026-07-23 增量：增加 traceId / token 字段供前端展示与计费预估。
  */
-@Data
-@Builder
+@Value
+@Builder(toBuilder = true)
 public class InvokeResponse {
-    private boolean success;
-    private String content;
-    private String usedModel;
-    private String skillCode;
-    private Integer errorCode;
-    private String errorMessage;
-    private long latencyMillis;
-    private LocalDateTime invokedAt;
+    boolean success;
+    String content;
+    String usedModel;
+    String skillCode;
+    Integer errorCode;
+    String errorMessage;
+    long latencyMillis;
+    OffsetDateTime invokedAt;
 
     /** 与 AuditLog.traceId 对应，前端可展示给用户排查。 */
-    private String traceId;
+    String traceId;
 
     /** 估算输入 token。 */
-    private Integer promptTokens;
+    Integer promptTokens;
 
     /** LLM 响应真实 token。 */
-    private Integer completionTokens;
+    Integer completionTokens;
 
     /** 总 token（计费预估）。 */
-    private Integer totalTokens;
+    Integer totalTokens;
 
     public static InvokeResponse from(SkillResponse r) {
         return InvokeResponse.builder()

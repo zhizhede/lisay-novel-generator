@@ -1,4 +1,4 @@
-package com.zzdzz.auth.admin.dto;
+package com.zzdzz.auth.admin.api.form;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
