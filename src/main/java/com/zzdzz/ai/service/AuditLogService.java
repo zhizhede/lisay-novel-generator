@@ -1,5 +1,7 @@
-package com.zzdzz.ai.persistence;
+package com.zzdzz.ai.service;
 
+import com.zzdzz.ai.persistence.entity.AuditLogDO;
+import com.zzdzz.ai.persistence.mapper.AuditLogMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -8,7 +10,9 @@ import java.time.OffsetDateTime;
 import java.util.List;
 
 /**
- * 审计日志 Service。
+ * AI 审计日志 Service。
+ *
+ * <p>路径说明：按 DEVELOPMENT-STANDARDS §3.2.2，Service 落在 {@code <domain>.service}。
  *
  * <p>设计要点：
  * <ul>
@@ -17,7 +21,7 @@ import java.util.List;
  *   <li>P2 可异步化（当前同步写，~5ms 开销可接受）</li>
  * </ul>
  *
- * @author novel-generator-ai
+ * @author lisay-govel-generator-ai
  */
 @Slf4j
 @Service
@@ -31,7 +35,7 @@ public class AuditLogService {
      *
      * @return 是否写入成功
      */
-    public boolean saveQuietly(AuditLog entity) {
+    public boolean saveQuietly(AuditLogDO entity) {
         if (entity == null) {
             return false;
         }
@@ -52,16 +56,16 @@ public class AuditLogService {
         }
     }
 
-    /** 按 traceId 查（调试用）。 */
-    public List<AuditLog> findByTraceId(String traceId) {
+    /** 按 {@code traceId} 查（调试用）。 */
+    public List<AuditLogDO> findByTraceId(String traceId) {
         if (traceId == null || traceId.isBlank()) {
             return List.of();
         }
         return mapper.selectByTraceId(traceId);
     }
 
-    /** 按 skillCode 查最近 N 条。 */
-    public List<AuditLog> findRecentBySkill(String skillCode, int limit) {
+    /** 按 {@code skillCode} 查最近 N 条。 */
+    public List<AuditLogDO> findRecentBySkill(String skillCode, int limit) {
         if (skillCode == null || skillCode.isBlank()) {
             return List.of();
         }

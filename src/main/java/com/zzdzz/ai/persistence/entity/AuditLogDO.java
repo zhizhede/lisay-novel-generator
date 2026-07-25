@@ -1,32 +1,36 @@
-package com.zzdzz.ai.persistence;
+package com.zzdzz.ai.persistence.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
-import lombok.Data;
+import lombok.Getter;
+import lombok.Setter;
 
 import java.time.OffsetDateTime;
 
 /**
- * ai_audit_log 表 PO（审计 + Token 计量，二合一）。
+ * AI Skill 执行审计日志 DO（对应 {@code ai_audit_log} 表，P1 增量）。
  *
- * <p>每次 SkillEngine.invoke() 完成后写一条记录（含成功 + 失败）。
- *
- * <p>关键字段：
+ * <p><b>特殊表：不继承 {@link com.zzdzz.common.persistence.entity.BaseAuditEntity}</b>。
+ * 原因：本表是 append-only 审计日志——
  * <ul>
- *   <li>{@code traceId} ── MDC 中的 traceId，跨日志串联</li>
- *   <li>{@code promptTokensEst} ── TokenEstimator 估算值</li>
- *   <li>{@code completionTokens} ── LLM 响应真实 token（LlmChatResult）</li>
- *   <li>{@code totalTokens} ── 计费字段（P2 启用）</li>
- *   <li>{@code success / errorCode} ── 成功 / 失败的业务码</li>
+ *   <li>不存在 {@code update_time} / {@code deleted} / {@code updated_by} 语义（写入后不再修改）</li>
+ *   <li>{@code invokedAt} 是业务字段（业务方需要查询"什么时候调用的"），不是审计字段</li>
+ *   <li>{@code success} + {@code errorCode} 是业务结果，与基类的 {@code createdBy/updatedBy} 无对应关系</li>
  * </ul>
  *
- * @author novel-generator-ai
+ * <p>字段集与 {@link com.zzdzz.ai.persistence.mapper.AuditLogMapper#insertAudit} 的 SQL 列名
+ * 一一对应，便于 MyBatis-Plus 自动按字段名映射。
+ *
+ * <p>类名带 {@code DO} 后缀（Data Object，阿里 Java 开发手册规范）。
+ *
+ * @author lisay-govel-generator-ai
  * @since P1 增量（2026-07-23）
  */
-@Data
+@Getter
+@Setter
 @TableName("ai_audit_log")
-public class AuditLog {
+public class AuditLogDO {
 
     @TableId(type = IdType.AUTO)
     private Long id;

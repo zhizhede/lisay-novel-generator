@@ -1,18 +1,21 @@
-package com.zzdzz.auth.client.entity;
+package com.zzdzz.auth.client.persistence.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
-import lombok.Data;
+import com.zzdzz.common.persistence.entity.BaseAuditEntity;
+import lombok.Getter;
+import lombok.Setter;
 
-import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 
 /**
- * 客户端用户实体（对应 sys_client_user 表）
+ * 客户端用户 DO（对应 sys_client_user 表）。
  */
-@Data
+@Getter
+@Setter
 @TableName("sys_client_user")
-public class ClientUser {
+public class ClientUserDO extends BaseAuditEntity {
 
     @TableId(type = IdType.ASSIGN_ID)
     private Long id;
@@ -22,12 +25,8 @@ public class ClientUser {
     private String email;
     private String phone;
     private String avatar;
-    private Integer status;
-    private LocalDateTime lastLoginTime;
+    /** 业务字段：1=启用 0=禁用 */
+    private Short status;
+    private OffsetDateTime lastLoginTime;
     private String lastLoginIp;
-    private Long createdBy;
-    private LocalDateTime createdAt;
-    private Long updatedBy;
-    private LocalDateTime updatedAt;
-    private Integer deleted;
 }

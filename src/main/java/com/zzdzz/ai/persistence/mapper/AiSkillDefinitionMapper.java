@@ -1,6 +1,7 @@
-package com.zzdzz.ai.persistence;
+package com.zzdzz.ai.persistence.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.zzdzz.ai.persistence.entity.AiSkillDefinitionDO;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
@@ -9,20 +10,20 @@ import org.apache.ibatis.annotations.Update;
 import java.util.List;
 
 /**
- * ai_skill_definition 表 Mapper。
+ * {@code ai_skill_definition} 表 Mapper。
  *
- * <p>所有方法都必须落在 BaseMapper 提供的能力之内，禁止写 XML（项目约定）。
+ * <p>路径说明：按 DEVELOPMENT-STANDARDS §3.2.2，Mapper 落在 {@code <domain>.persistence.mapper}。
  */
 @Mapper
-public interface AiSkillDefinitionMapper extends BaseMapper<AiSkillDefinition> {
+public interface AiSkillDefinitionMapper extends BaseMapper<AiSkillDefinitionDO> {
 
-    /** 拉取所有 ACTIVE 状态的 Skill（启动期同步使用）。 */
+    /** 拉取所有启用状态的 Skill（启动期同步使用）。{@code status=1} 对应 SMALLINT 启用值。 */
     @Select("""
             SELECT * FROM ai_skill_definition
-             WHERE status = 'ACTIVE'
+             WHERE status = 1 AND deleted = 0
              ORDER BY code
             """)
-    List<AiSkillDefinition> selectAllActive();
+    List<AiSkillDefinitionDO> selectAllActive();
 
     /** 按 code 查询单条。 */
     @Select("""
@@ -30,19 +31,20 @@ public interface AiSkillDefinitionMapper extends BaseMapper<AiSkillDefinition> {
              WHERE code = #{code}
              LIMIT 1
             """)
-    AiSkillDefinition selectByCode(String code);
+    AiSkillDefinitionDO selectByCode(String code);
 
     /**
-     * 按 code 更新部分字段（避开 JSONB 列的类型问题）。
+     * 按 code 更新部分业务字段（避开 JSONB 列的类型问题）。
      *
-     * <p>使用 {@code ::jsonb} 显式 cast 解决 MyBatis-Plus 默认 updateById 把 List 序列化为 varchar 写入
-     * PostgreSQL JSONB 列的类型不匹配错误。
+     * <p>使用显式字段映射解决 MyBatis-Plus 默认 {@code updateById} 把 {@code List} 序列化为
+     * {@code varchar} 写入 PostgreSQL JSONB 列时的类型不匹配错误。
      *
-     * <p>本方法只更新：name / description / system_prompt / status / version / max_tool_loop /
-     * enable_rag。JSONB 字段（rag_config / allow_tool_codes / model_constraint / llm_params）
-     * 不在更新范围内。
+     * <p>本方法只更新：{@code name} / {@code description} / {@code systemPrompt} /
+     * {@code status} / {@code version} / {@code maxToolLoop} / {@code enableRag}。
+     * JSONB 字段（{@code rag_config} / {@code allow_tool_codes} / {@code model_constraint} /
+     * {@code llm_params}）不在更新范围内。
      *
-     * @return 影响行数（0 = code 不存在）
+     * @return 影响行数（{@code 0} = code 不存在）
      */
     @Update("""
             UPDATE ai_skill_definition SET
@@ -53,14 +55,15 @@ public interface AiSkillDefinitionMapper extends BaseMapper<AiSkillDefinition> {
                 version = #{version},
                 max_tool_loop = #{maxToolLoop},
                 enable_rag = #{enableRag},
-                updated_at = NOW()
+                update_time = NOW()
             WHERE code = #{code}
+              AND deleted = 0
             """)
     int updateByCodeSafe(@Param("code") String code,
                          @Param("name") String name,
                          @Param("description") String description,
                          @Param("systemPrompt") String systemPrompt,
-                         @Param("status") String status,
+                         @Param("status") Short status,
                          @Param("version") int version,
                          @Param("maxToolLoop") int maxToolLoop,
                          @Param("enableRag") boolean enableRag);

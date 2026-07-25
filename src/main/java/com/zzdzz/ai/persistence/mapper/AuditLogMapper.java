@@ -1,6 +1,7 @@
-package com.zzdzz.ai.persistence;
+package com.zzdzz.ai.persistence.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.zzdzz.ai.persistence.entity.AuditLogDO;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -10,15 +11,16 @@ import java.time.OffsetDateTime;
 import java.util.List;
 
 /**
- * ai_audit_log Mapper。
+ * {@code ai_audit_log} 表 Mapper。
  *
- * <p>用自定义 {@code @Insert} 避开 BaseMapper 默认 update 时 JSONB 的坑
- * （本表无 JSONB，沿用 BaseMapper 也可，但显式 SQL 更清晰）。
+ * <p>路径说明：按 DEVELOPMENT-STANDARDS §3.2.2，Mapper 落在 {@code <domain>.persistence.mapper}。
  *
- * @author novel-generator-ai
+ * <p>用自定义 {@code @Insert} 显式列名映射，避免 {@link BaseMapper} 反射字段顺序问题。
+ *
+ * @author lisay-govel-generator-ai
  */
 @Mapper
-public interface AuditLogMapper extends BaseMapper<AuditLog> {
+public interface AuditLogMapper extends BaseMapper<AuditLogDO> {
 
     /**
      * 写入单条审计（按字段命名映射，避免 BaseMapper 反射字段顺序问题）。
@@ -40,20 +42,20 @@ public interface AuditLogMapper extends BaseMapper<AuditLog> {
                 #{success}, #{errorCode}, #{errorMessage}, #{invokedAt}
             )
             """)
-    int insertAudit(AuditLog log);
+    int insertAudit(AuditLogDO log);
 
     /**
-     * 按 traceId 查（调试用，多条可能是子 Tool 调用，P1 主要用 1 条）。
+     * 按 {@code traceId} 查（调试用，多条可能是子 Tool 调用，P1 主要用 1 条）。
      */
     @Select("""
             SELECT * FROM ai_audit_log
              WHERE trace_id = #{traceId}
              ORDER BY id ASC
             """)
-    List<AuditLog> selectByTraceId(@Param("traceId") String traceId);
+    List<AuditLogDO> selectByTraceId(@Param("traceId") String traceId);
 
     /**
-     * 按 skillCode 查最近 N 条（Admin 频次分析用）。
+     * 按 {@code skillCode} 查最近 N 条（Admin 频次分析用）。
      */
     @Select("""
             SELECT * FROM ai_audit_log
@@ -61,8 +63,8 @@ public interface AuditLogMapper extends BaseMapper<AuditLog> {
              ORDER BY invoked_at DESC
              LIMIT #{limit}
             """)
-    List<AuditLog> selectRecentBySkill(@Param("skillCode") String skillCode,
-                                       @Param("limit") int limit);
+    List<AuditLogDO> selectRecentBySkill(@Param("skillCode") String skillCode,
+                                          @Param("limit") int limit);
 
     /**
      * 时间区间统计 token 用量（计费基础查询，P2 启用）。
