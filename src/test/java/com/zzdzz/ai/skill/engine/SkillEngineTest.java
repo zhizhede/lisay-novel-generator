@@ -69,8 +69,10 @@ class SkillEngineTest {
     }
 
     private ModelRouter router() {
-        AiProviderConfigService providerService = mock(AiProviderConfigService.class);
-        AiModelConfigService modelService = mock(AiModelConfigService.class);
+        com.zzdzz.ai.persistence.mapper.AiProviderConfigMapper providerMapper =
+                mock(com.zzdzz.ai.persistence.mapper.AiProviderConfigMapper.class);
+        com.zzdzz.ai.persistence.mapper.AiModelConfigMapper modelMapper =
+                mock(com.zzdzz.ai.persistence.mapper.AiModelConfigMapper.class);
 
         AiProviderConfigDO p = new AiProviderConfigDO();
         p.setProviderCode("openai");
@@ -78,20 +80,27 @@ class SkillEngineTest {
         p.setApiKey("test-key");
         p.setDefaultModel("gpt-4o-mini");
         p.setTimeoutMillis(60000);
-        p.setStatus(AiConstants.MODEL_STATUS_ENABLED_NUMERIC);
+        p.setStatus(1);                  // P2-now: status 改为 Integer
+        p.setScopeType(0);               // GLOBAL
+        p.setOwnerUserId(0L);
 
         AiModelConfigDO m = new AiModelConfigDO();
+        m.setId(10L);
         m.setModelCode("gpt-4o-mini");
         m.setProviderCode("openai");
         m.setModelType("CHAT");
         m.setMaxTokens(4096);
         m.setPriority(10);
-        m.setStatus(AiConstants.MODEL_STATUS_ENABLED_NUMERIC);
+        m.setStatus(1);                  // P2-now: Integer
+        m.setIsDefault(1);               // 必须设 is_default=1，否则 SkillEngine.invoke 会触发 AI_CONFIG_MISSING_DEFAULT_MODEL(4110)
+        m.setScopeType(0);               // GLOBAL
+        m.setOwnerUserId(0L);
 
-        when(providerService.listEnabled()).thenReturn(List.of(p));
-        when(modelService.listEnabled()).thenReturn(List.of(m));
+        when(providerMapper.selectAllEnabled()).thenReturn(List.of(p));
+        when(modelMapper.selectAllEnabled()).thenReturn(List.of(m));
+        when(modelMapper.selectDefaultByType(com.zzdzz.ai.llm.router.ModelType.CHAT.name())).thenReturn(m);
 
-        ModelRouter r = new ModelRouter(providerService, modelService);
+        ModelRouter r = new ModelRouter(providerMapper, modelMapper);
         r.init();
         return r;
     }

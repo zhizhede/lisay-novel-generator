@@ -123,15 +123,17 @@ class ResultCodeAiEnumTest {
         }
 
         @Test
-        @DisplayName("4xxx 段位枚举数量 = 31 (P0 15 + P1 16)")
+        @DisplayName("4xxx 段位枚举数量 = 39 (P0 15 + P1 配置类 16 + P1 配置-CRUD 5 + P2-now 3)")
         void shouldHaveExactCount() {
             long count = Arrays.stream(ResultCode.values())
                 .filter(rc -> rc.getCode() >= 4100 && rc.getCode() <= 4399)
                 .count();
             // P0: 4100-4105 (6) + 4200-4205 (6) + 4300-4302 (3) = 15
-            // P1: 4110-4115 (6) + 4210-4213 (4) + 4320 (1) + 4330-4333 (4) + 4340 (1) = 16
-            // 合计 31
-            assertThat(count).isEqualTo(31);
+            // P1 配置类: 4110-4115 (6) + 4210-4213 (4) + 4320 (1) + 4330-4333 (4) + 4340 (1) = 16
+            // P1 配置-CRUD（DB 化时补）: 4120/4123/4124/4125/4126 = 5
+            // P2-now (2026-07-26): 4127/4128/4129 = 3  (用户级私有 Model/Provider + 连通性测试)
+            // 合计 39
+            assertThat(count).isEqualTo(39);
         }
     }
 }
