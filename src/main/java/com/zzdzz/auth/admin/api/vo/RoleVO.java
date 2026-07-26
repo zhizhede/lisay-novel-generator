@@ -18,7 +18,7 @@ public class RoleVO {
     String code;
     String name;
     String description;
-    Integer sort;
+    Integer sortOrder;
     Integer status;
     /** 该角色已绑定的权限 ID */
     List<Long> permissionIds;

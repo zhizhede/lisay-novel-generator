@@ -27,7 +27,7 @@ public class RoleFormReq {
 
     private String description;
 
-    private Integer sort;
+    private Integer sortOrder;
 
     private Integer status;
 

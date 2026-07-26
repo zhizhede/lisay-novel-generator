@@ -60,7 +60,7 @@ public class AdminRoleManageService {
         Page<AdminRoleDO> page = new Page<>(current, size);
         LambdaQueryWrapper<AdminRoleDO> w = new LambdaQueryWrapper<AdminRoleDO>()
                 .eq(AdminRoleDO::getDeleted, 0)
-                .orderByAsc(AdminRoleDO::getSort);
+                .orderByAsc(AdminRoleDO::getSortOrder);
         if (keyword != null && !keyword.isBlank()) {
             w.and(q -> q.like(AdminRoleDO::getCode, keyword).or().like(AdminRoleDO::getName, keyword));
         }
@@ -78,7 +78,7 @@ public class AdminRoleManageService {
         Page<ClientRoleDO> page = new Page<>(current, size);
         LambdaQueryWrapper<ClientRoleDO> w = new LambdaQueryWrapper<ClientRoleDO>()
                 .eq(ClientRoleDO::getDeleted, 0)
-                .orderByAsc(ClientRoleDO::getSort);
+                .orderByAsc(ClientRoleDO::getSortOrder);
         if (keyword != null && !keyword.isBlank()) {
             w.and(q -> q.like(ClientRoleDO::getCode, keyword).or().like(ClientRoleDO::getName, keyword));
         }
@@ -114,7 +114,7 @@ public class AdminRoleManageService {
             r.setCode(req.getCode());
             r.setName(req.getName());
             r.setDescription(req.getDescription());
-            r.setSort(req.getSort() == null ? 0 : req.getSort());
+            r.setSortOrder(req.getSortOrder() == null ? 0 : req.getSortOrder());
             r.setStatus(req.getStatus() == null ? (short) 1 : req.getStatus().shortValue());
             // 公共字段由 MetaObjectHandler 自动填充
             adminRoleMapper.insert(r);
@@ -127,7 +127,7 @@ public class AdminRoleManageService {
             r.setCode(req.getCode());
             r.setName(req.getName());
             r.setDescription(req.getDescription());
-            r.setSort(req.getSort() == null ? 0 : req.getSort());
+            r.setSortOrder(req.getSortOrder() == null ? 0 : req.getSortOrder());
             r.setStatus(req.getStatus() == null ? (short) 1 : req.getStatus().shortValue());
             clientRoleMapper.insert(r);
             replaceClientRolePermissions(r.getId(), req.getPermissionIds());
@@ -142,7 +142,7 @@ public class AdminRoleManageService {
             AdminRoleDO r = loadAdminRole(id);
             r.setName(req.getName());
             r.setDescription(req.getDescription());
-            if (req.getSort() != null) r.setSort(req.getSort());
+            if (req.getSortOrder() != null) r.setSortOrder(req.getSortOrder());
             if (req.getStatus() != null) r.setStatus(req.getStatus().shortValue());
             // updatedBy/updateTime 由 MetaObjectHandler 自动填充
             adminRoleMapper.updateById(r);
@@ -154,7 +154,7 @@ public class AdminRoleManageService {
             ClientRoleDO r = loadClientRole(id);
             r.setName(req.getName());
             r.setDescription(req.getDescription());
-            if (req.getSort() != null) r.setSort(req.getSort());
+            if (req.getSortOrder() != null) r.setSortOrder(req.getSortOrder());
             if (req.getStatus() != null) r.setStatus(req.getStatus().shortValue());
             clientRoleMapper.updateById(r);
             if (req.getPermissionIds() != null) {
@@ -310,7 +310,7 @@ public class AdminRoleManageService {
                 .code(r.getCode())
                 .name(r.getName())
                 .description(r.getDescription())
-                .sort(r.getSort())
+                .sortOrder(r.getSortOrder())
                 .status(r.getStatus() == null ? null : r.getStatus().intValue())
                 .permissionIds(permissionIds)
                 .permissionDetails(details)
@@ -333,7 +333,7 @@ public class AdminRoleManageService {
                 .code(r.getCode())
                 .name(r.getName())
                 .description(r.getDescription())
-                .sort(r.getSort())
+                .sortOrder(r.getSortOrder())
                 .status(r.getStatus() == null ? null : r.getStatus().intValue())
                 .permissionIds(permissionIds)
                 .permissionDetails(details)

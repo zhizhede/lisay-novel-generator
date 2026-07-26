@@ -25,10 +25,11 @@ public interface AiSkillDefinitionMapper extends BaseMapper<AiSkillDefinitionDO>
             """)
     List<AiSkillDefinitionDO> selectAllActive();
 
-    /** 按 code 查询单条。 */
+    /** 按 code 查询单条（仅未软删除，与 selectAllActive 过滤一致）。 */
     @Select("""
             SELECT * FROM ai_skill_definition
              WHERE code = #{code}
+               AND deleted = 0
              LIMIT 1
             """)
     AiSkillDefinitionDO selectByCode(String code);

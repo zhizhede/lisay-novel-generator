@@ -20,7 +20,7 @@ public class AdminRoleDO extends BaseAuditEntity {
     private String code;
     private String name;
     private String description;
-    private Integer sort;
+    private Integer sortOrder;
     /** 业务字段：1=启用 0=禁用 */
     private Short status;
 }
