@@ -50,6 +50,8 @@ class SkillEngineIntegrationTest {
         assertThat(engine).isNotNull();
         assertThat(registry).isNotNull();
         assertThat(router).isNotNull();
+        // @Sql AFTER_TEST_METHOD 已注入 test-model，强制 rebuild 让内存索引同步
+        router.rebuild();
         assertThat(router.findEnabled()).extracting("code").contains("test-model");
     }
 
