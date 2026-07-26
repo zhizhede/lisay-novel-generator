@@ -241,7 +241,7 @@ com.zzdzz.<domain>/
 
 ### 3.5 公共字段基类（`BaseAuditEntity`）
 
-所有新表 DO **必须**继承统一基类承载 5 个公共字段，避免每个实体重复声明、`@TableLogic` 注解散落各处、审计字段命名漂移。
+所有新表 DO **必须**继承统一基类承载 6 个公共字段，避免每个实体重复声明、`@TableLogic` 注解放落各处、审计字段命名漂移、并发修改丢失更新。
 
 #### 3.5.1 基类位置与命名
 
@@ -250,19 +250,21 @@ com.zzdzz.<domain>/
 | 全限定名 | `com.zzdzz.common.persistence.entity.BaseAuditEntity` |
 | 所在模块 | `common`（跨模块共享，**不属于任何业务模块的 `persistence/` 目录**） |
 | 修饰符 | `abstract class`（禁止直接 `new`） |
-| 承载字段数 | 5（详见 §3.5.2） |
+| 承载字段数 | **6**（详见 §3.5.2，P3-now 2026-07-26 由 5 升 6） |
+| 抽象方法 | `public abstract Long getId();`（P3-now 2026-07-26 新增，供泛型基类访问主键） |
 
 > 为什么放 `common` 而不是 `<module>/persistence/`：基类会被多个业务模块（`ai` / `sys` / `biz` …）的 DO 引用；放在某个业务模块会形成跨模块反向依赖。
 
-#### 3.5.2 基类承载的 5 个字段
+#### 3.5.2 基类承载的 6 个字段（P3-now 2026-07-26 由 5 升 6）
 
 | 字段 | Java 类型 | DB 类型 | MyBatis-Plus 注解 | 填充策略 |
 |---|---|---|---|---|
 | `createTime` | `OffsetDateTime` | `TIMESTAMPTZ` | `@TableField(value="create_time", fill=FieldFill.INSERT)` | `MetaObjectHandler` 插入时填 `now()`（DB 触发器兜底） |
-| `updateTime` | `OffsetDateTime` | `TIMESTAMPTZ` | `@TableField(value="update_time", fill=FieldFill.INSERT_UPDATE)` | 应用层 + DB `BEFORE UPDATE` 触发器双保险 |
+| `updateTime` | `OffsetDateTime` | `TIMESTAMPTZ` | `@TableField(value="update_time", fill=FieldFill.INSERT_UPDATE)` | 应用层 + DB `BEFORE UPDATE` 触发器双保险（详见 §3.5.8 双写策略） |
 | `deleted` | `Short` | `SMALLINT`（DEFAULT 0） | `@TableLogic` + `@TableField(value="deleted")` | MyBatis-Plus 自动处理；DB DEFAULT 0 兜底 |
 | `createdBy` | `Long` | `BIGINT`（NULL 允许） | `@TableField(value="created_by", fill=FieldFill.INSERT)` | `MetaObjectHandler` 从 `UserContext.getUserId()` 取当前登录用户 ID；无登录态返回 `null` |
 | `updatedBy` | `Long` | `BIGINT`（NULL 允许） | `@TableField(value="updated_by", fill=FieldFill.INSERT_UPDATE)` | 同上，每次更新覆盖 |
+| `version` ⭐ | `Integer` | `INT`（DEFAULT 0） | `@Version` + `@TableField(value="version", fill=FieldFill.INSERT)` | **P3-now 新增** MP 自动乐观锁（详见 §3.5.8） |
 
 **`status` 字段不进基类**——跨业务表语义不一致（启用/禁用、激活/草稿、成功/失败），由子类按业务语义自行声明。详见 §1.2。
 
@@ -483,6 +485,84 @@ MyBatis-Plus 全局 `@TableLogic` 自动把 `delete` 转成 `UPDATE ... SET dele
 | 已运行环境的存量数据 | 同上 | 迁移 SQL 加在 `migrate-N-xxx.sql`，不直接改 `init-N-xxx.sql`（init 默认空库） |
 
 > 现状（PR-1 已落地）：4 张中间表 DDL 在 `init-1-初始化后台管理.sql` 中已改为 partial unique index 模式。
+
+#### 3.5.10 P3-now（2026-07-26）扩展段
+
+> 本节为 P3 业务模块新增规范，与 §3.5.1-§3.5.9 的 P0/P1/P2 规范并列。
+> 业务侧 V1 必做（小说 6 模块）必须遵守本节。
+
+##### 3.5.10.1 乐观锁（version 字段）
+
+**问题**：业务侧并发场景下（如章节生成时用户同时编辑），缺少乐观锁会导致"最后写者覆盖"丢失更新。
+
+**方案**：
+- `BaseAuditEntity.version` 字段加 `@Version`（详见 §3.5.2 表格 ⭐ 行）
+- MyBatis-Plus 自动在 `update` SQL 追加 `WHERE version = ?` + `SET version = version + 1`
+- 受影响行数为 0 抛 `OptimisticLockerException`，业务层捕获后自行处理
+
+**DO 命名冲突（已知陷阱）**：
+- `ai_skill_definition.cacheVersion` 和 `ai_tool_definition.cacheVersion` 是**业务版本号**（缓存失效 / 接口签名 hash），**不是** MP 乐观锁
+- 字段重命名：原 `version` → `cache_version`（DDL RENAME COLUMN + Java 字段同步重命名 + Mapper 引用点同步）
+- 迁移脚本：`migrate-30-add-version-column.sql`（15 张表加 version + 2 张表 RENAME COLUMN，全部 idempotent）
+
+**业务层处理乐观锁冲突**：
+```java
+try {
+    mapper.updateById(entity);
+} catch (OptimisticLockerException e) {
+    throw new BizException(ResultCode.NOVEL_INVALID_STATUS_TRANSITION,
+            "并发修改冲突，请刷新后重试");
+}
+```
+
+##### 3.5.10.2 AI 生成失败回滚通用模式（AbstractGenerationService）
+
+**问题**：业务侧 6 个 Service（项目/世界观/角色/大纲/细纲/正文）的"生成中→成功/失败"状态机 + `error_message` 写入逻辑完全重复，复制 6 份不可接受。
+
+**方案**：模板方法模式基类 `com.zzdzz.business.novel.service.generation.AbstractGenerationService<E, REQ, RES>`：
+- 基类**不加** `@Transactional`（事务下放让子类控制粒度）
+- 5 个抽象方法：getSkillCode / getEntityForUpdate / buildSkillRequest / handleSuccess / buildResponse
+- 3 个状态钩子：setGeneratingStatus / setGeneratedStatus / setFailedStatus
+- 2 个错误码映射：deriveNotFoundCode / deriveGenerationFailedCode
+- 通用方法：updateEntity / recordFailure / currentUserIdOrNull / truncate
+
+**子类使用模板**：详见 `AbstractGenerationService.java` 类注释。
+
+**状态字段语义**（业务侧 V1 必做，6 态 0-5）：
+| 状态 | 含义 | 流转来源 |
+|---|---|---|
+| 0=草稿 | 初始态 | 手动创建 |
+| 1=生成中 | AI 在跑 | AbstractGenerationService 开始 |
+| 2=已生成 | AI 成功 | AbstractGenerationService 成功 |
+| 3=已校对 | 人工审阅通过 | 人工 UI 操作 |
+| 4=已发布 | 最终态（锁定） | 人工 UI 操作 |
+| 5=生成失败 | AI 异常 | AbstractGenerationService 失败（含 error_message） |
+
+##### 3.5.10.3 业务事件审计（@AuditEvent + AuditEventAspect）
+
+**问题**：业务事件（项目创建 / 大纲生成 / 章节发布）需要审计，但 `ai_audit_log`（P1）只记录 AI 调用，无法覆盖业务事件。
+
+**方案**：业务侧专用审计注解 + 切面：
+- `@AuditEvent`（业务侧专用，不污染 ai 模块）：标在业务 Service 方法上
+  - `eventType`（必填）：PROJECT_CREATED / CHAPTER_GENERATED 等
+  - `entityType`（必填）：表名
+  - `entityIdSpel`（可选）：如 `#req.chapterId`
+  - `projectIdSpel`（推荐）：按项目隔离
+  - `remark`（可选）：支持 SpEL
+- `AuditEventAspect`：AOP `@AfterReturning` 拦截，写 `novel_event_log` 表
+  - 失败不抛异常（审计不应阻塞业务）
+  - SpEL 提取参数（命名参数 + 位置参数 `#p0`）
+  - 通过 `UserContext` 拿操作人 userId / userType
+
+**与 ai_audit_log 关系**（互补，不重叠）：
+| 维度 | ai_audit_log（已做） | novel_event_log（P3 新建） |
+|---|---|---|
+| 触发层 | AI 调用层 | 业务 Service 层 |
+| 审计内容 | tokens/错误码 | 业务事件 |
+| 用途 | AI 调优 / 成本核算 | 业务审计 / 用户行为分析 |
+| 写入方式 | AOP 自动（SkillEngine） | @AuditEvent 注解 |
+
+**表结构**：详见 `init-100-novel-tables.sql §⑦`（19 张表中的第 19 张）。
 
 ### 3.6 复杂 DTO（QueryDTO / DetailDTO）
 
