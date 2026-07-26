@@ -14,7 +14,7 @@ INSERT INTO ai_skill_definition (
     code, name, description, system_prompt,
     enable_rag, rag_config, allow_tool_codes,
     model_constraint, llm_params,
-    max_tool_loop, status, version,
+    max_tool_loop, status, cache_version,
     create_time, update_time, created_by, updated_by
 ) VALUES
 ('test.reload', 'Reload Test', 'For hot reload e2e', 'You are helpful.',
@@ -73,7 +73,7 @@ INSERT INTO ai_skill_definition (
 ON CONFLICT (code) WHERE deleted = 0 DO UPDATE SET
     system_prompt = EXCLUDED.system_prompt,
     status = EXCLUDED.status,
-    version = 1,
+    cache_version = 1,
     update_time = NOW();
 
 -- ============================================================
