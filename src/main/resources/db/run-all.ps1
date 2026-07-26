@@ -49,9 +49,13 @@ $FILES = @(
     'init/init-81-client-ai-config-permissions.sql',
     'init/init-90-ai-skill-seed.sql',
     'init/init-95-ai-triggers.sql',
+    'init/init-100-novel-tables.sql',
+    'init/init-105-novel-triggers.sql',
+    'init/init-110-novel-permissions.sql',
     'seed/seed-10-provider.sql',
     'seed/seed-20-model.sql',
-    'migrate/migrate-10-soft-delete.sql'
+    'migrate/migrate-10-soft-delete.sql',
+    'migrate/migrate-30-add-version-column.sql'
 )
 $sep = '=' * 70
 [System.IO.File]::WriteAllText($LOG, $sep + "`n" + 'Run-All DB Init (docker exec psql)' + "`n")
