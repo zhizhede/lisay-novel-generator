@@ -10,15 +10,16 @@
 --                     / sys_client_permission / sys_client_role_permission
 --    shared (1):      sys_refresh_token
 --
---  Field naming deviation from spec preserved (password / sort / BIGINT)
---  spec alignment deferred to P2-DDL (needs Java sync)
+--  Field naming deviation from spec resolved by P2 PR2 (sort → sort_order;
+--  auth PK BIGSERIAL → BIGINT for 3 tables: admin_user / client_user / refresh_token)
+--  remaining: password → password_hash (deferred to P2 PR1, DDL-1)
 -- ============================================================
 
 DO $$ BEGIN RAISE NOTICE 'init-20 sys_* 11 tables start'; END $$;
 
 -- 1.1 admin user
 CREATE TABLE IF NOT EXISTS sys_admin_user (
-    id                BIGSERIAL PRIMARY KEY,
+    id                BIGINT       PRIMARY KEY,
     username          VARCHAR(50)  NOT NULL,
     password_hash     VARCHAR(100) NOT NULL,
     nickname          VARCHAR(50),
@@ -45,7 +46,7 @@ CREATE TABLE IF NOT EXISTS sys_admin_role (
     code         VARCHAR(50)  NOT NULL,
     name         VARCHAR(50)  NOT NULL,
     description  VARCHAR(255),
-    sort         INT          NOT NULL DEFAULT 0,
+    sort_order   INT          NOT NULL DEFAULT 0,
     status       SMALLINT     NOT NULL DEFAULT 1,
     created_by   BIGINT,
     create_time  TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
@@ -108,7 +109,7 @@ CREATE INDEX IF NOT EXISTS idx_sys_admin_role_permission_role ON sys_admin_role_
 DO $$ BEGIN RAISE NOTICE 'init-20 admin (5 tables) OK'; END $$;
 -- 2.1 client user
 CREATE TABLE IF NOT EXISTS sys_client_user (
-    id                BIGSERIAL PRIMARY KEY,
+    id                BIGINT       PRIMARY KEY,
     username          VARCHAR(50)  NOT NULL,
     password_hash     VARCHAR(100) NOT NULL,
     nickname          VARCHAR(50),
@@ -135,7 +136,7 @@ CREATE TABLE IF NOT EXISTS sys_client_role (
     code         VARCHAR(50)  NOT NULL,
     name         VARCHAR(50)  NOT NULL,
     description  VARCHAR(255),
-    sort         INT          NOT NULL DEFAULT 0,
+    sort_order   INT          NOT NULL DEFAULT 0,
     status       SMALLINT     NOT NULL DEFAULT 1,
     created_by   BIGINT,
     create_time  TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
@@ -198,7 +199,7 @@ CREATE INDEX IF NOT EXISTS idx_sys_client_role_permission_role ON sys_client_rol
 DO $$ BEGIN RAISE NOTICE 'init-20 client (5 tables) OK'; END $$;
 -- 3 shared refresh token (admin + client share, user_type distinguishes)
 CREATE TABLE IF NOT EXISTS sys_refresh_token (
-    id          BIGSERIAL PRIMARY KEY,
+    id          BIGINT       PRIMARY KEY,
     user_id     BIGINT       NOT NULL,
     user_type   VARCHAR(20)  NOT NULL,
     token       VARCHAR(100) NOT NULL,

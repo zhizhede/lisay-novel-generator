@@ -10,7 +10,7 @@
 DO $$ BEGIN RAISE NOTICE 'init-30 system dict data start'; END $$;
 
 -- Admin roles
-INSERT INTO sys_admin_role (id, code, name, description, sort, status, create_time, update_time, deleted)
+INSERT INTO sys_admin_role (id, code, name, description, sort_order, status, create_time, update_time, deleted)
 VALUES
     (1, 'SUPER_ADMIN', 'Super Admin',  'all permissions',                  1, 1, NOW(), NOW(), 0),
     (2, 'ADMIN',       'Admin',        'admin daily operations',           2, 1, NOW(), NOW(), 0),
@@ -37,7 +37,7 @@ VALUES
 ON CONFLICT (id) DO NOTHING;
 
 -- Client roles
-INSERT INTO sys_client_role (id, code, name, description, sort, status, create_time, update_time, deleted)
+INSERT INTO sys_client_role (id, code, name, description, sort_order, status, create_time, update_time, deleted)
 VALUES
     (1, 'USER', 'Normal User', 'normal user permissions', 1, 1, NOW(), NOW(), 0),
     (2, 'VIP',  'VIP User',    'VIP privileges',          2, 1, NOW(), NOW(), 0)
