@@ -75,7 +75,7 @@ public class AiSkillDefinitionService {
     /**
      * 按 {@code code} 更新业务字段（避开 JSONB 类型问题）。
      *
-     * <p>适合管理端改 {@code prompt} / {@code status} / {@code version}，或集成测试改 DB 后 reload。
+     * <p>适合管理端改 {@code prompt} / {@code status} / {@code cacheVersion}，或集成测试改 DB 后 reload。
      *
      * @return 是否更新成功（{@code code} 不存在返回 {@code false}）
      */
@@ -89,7 +89,7 @@ public class AiSkillDefinitionService {
                 entity.getDescription(),
                 entity.getSystemPrompt(),
                 entity.getStatus(),
-                entity.getVersion() == null ? 0 : entity.getVersion(),
+                entity.getCacheVersion() == null ? 0 : entity.getCacheVersion(),
                 entity.getMaxToolLoop() == null ? 1 : entity.getMaxToolLoop(),
                 entity.getEnableRag() != null && entity.getEnableRag()
         ) > 0;

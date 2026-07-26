@@ -41,7 +41,7 @@ public interface AiSkillDefinitionMapper extends BaseMapper<AiSkillDefinitionDO>
      * {@code varchar} 写入 PostgreSQL JSONB 列时的类型不匹配错误。
      *
      * <p>本方法只更新：{@code name} / {@code description} / {@code systemPrompt} /
-     * {@code status} / {@code version} / {@code maxToolLoop} / {@code enableRag}。
+     * {@code status} / {@code cacheVersion}（业务版本号）/ {@code maxToolLoop} / {@code enableRag}。
      * JSONB 字段（{@code rag_config} / {@code allow_tool_codes} / {@code model_constraint} /
      * {@code llm_params}）不在更新范围内。
      *
@@ -53,7 +53,7 @@ public interface AiSkillDefinitionMapper extends BaseMapper<AiSkillDefinitionDO>
                 description = #{description},
                 system_prompt = #{systemPrompt},
                 status = #{status},
-                version = #{version},
+                cache_version = #{cacheVersion},
                 max_tool_loop = #{maxToolLoop},
                 enable_rag = #{enableRag},
                 update_time = NOW()
@@ -65,7 +65,7 @@ public interface AiSkillDefinitionMapper extends BaseMapper<AiSkillDefinitionDO>
                          @Param("description") String description,
                          @Param("systemPrompt") String systemPrompt,
                          @Param("status") Short status,
-                         @Param("version") int version,
+                         @Param("cacheVersion") int cacheVersion,
                          @Param("maxToolLoop") int maxToolLoop,
                          @Param("enableRag") boolean enableRag);
 }

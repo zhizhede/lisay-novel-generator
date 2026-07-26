@@ -14,6 +14,11 @@ import lombok.Getter;
  *     41xx    AI 配置异常（4.2.2 - 铁律 13）
  *     42xx    AI 外部 IO 异常（4.2.3）
  *     43xx    AI 运行时异常（4.2.4）
+ *   6xxx   小说业务（P3-now 2026-07-26 新增）
+ *     60xx    实体查询类
+ *     61xx    生成失败类
+ *     62xx    业务状态 / 版本管理
+ *     63xx    权限 / 校验
  * </pre>
  */
 @Getter
@@ -102,7 +107,41 @@ public enum ResultCode {
     // P2-now 用户级隔离（2026-07-26）
     AI_CONFIG_MODEL_PRIVATE_FORBIDDEN(4127, "无权访问用户私有 Model"),
     AI_CONFIG_PROVIDER_PRIVATE_FORBIDDEN(4128, "无权访问用户私有 Provider"),
-    AI_CONFIG_CONNECTIVITY_FAILED(4129, "连通性测试失败");
+    AI_CONFIG_CONNECTIVITY_FAILED(4129, "连通性测试失败"),
+
+    // ============================================================
+    // ★★★ 6xxx 小说业务（P3-now 2026-07-26 新增，详见
+    //   docs/plans/p3/2026-07-26-novel-business-design.md §2.6 状态机
+    //   与 docs/业务侧要求文档/小说功能生成.md §5 业务流程）
+    // ============================================================
+    // 60xx 实体查询
+    NOVEL_PROJECT_NOT_FOUND(6001, "小说项目不存在"),
+    NOVEL_WORLDVIEW_NOT_FOUND(6002, "世界观不存在"),
+    NOVEL_CHARACTER_NOT_FOUND(6003, "角色不存在"),
+    NOVEL_OUTLINE_NOT_FOUND(6004, "大纲不存在"),
+    NOVEL_VOLUME_NOT_FOUND(6005, "卷不存在"),
+    NOVEL_CHAPTER_OUTLINE_NOT_FOUND(6006, "章节细纲不存在"),
+    NOVEL_CHAPTER_NOT_FOUND(6007, "章节不存在"),
+    NOVEL_CHAPTER_VERSION_NOT_FOUND(6008, "章节版本快照不存在"),
+
+    // 61xx 生成失败
+    NOVEL_OUTLINE_GENERATION_FAILED(6101, "大纲生成失败"),
+    NOVEL_CHAPTER_OUTLINE_GENERATION_FAILED(6102, "细纲生成失败"),
+    NOVEL_CHAPTER_GENERATION_FAILED(6103, "章节正文生成失败"),
+    NOVEL_CHARACTER_GENERATION_FAILED(6104, "角色生成失败"),
+    NOVEL_WORLDVIEW_GENERATION_FAILED(6105, "世界观生成失败"),
+
+    // 62xx 业务状态 / 版本管理
+    NOVEL_INVALID_STATUS_TRANSITION(6201, "非法的业务状态流转"),
+    NOVEL_VERSION_ROLLBACK_FAILED(6202, "版本回滚失败"),
+    NOVEL_VERSION_DUPLICATE_TAG(6203, "版本标签已存在"),
+    NOVEL_OUTLINE_GENERATING_CONFLICT(6204, "大纲正在生成中，请稍后再试"),
+
+    // 63xx 权限 / 校验
+    NOVEL_PROJECT_ACCESS_DENIED(6301, "无权访问该项目"),
+    NOVEL_CHAPTER_PUBLISHED_LOCKED(6302, "已发布章节不可修改"),
+    NOVEL_WORLDVIEW_INCOMPLETE(6303, "世界观未填写完整，无法生成大纲"),
+    NOVEL_CHARACTER_INCOMPLETE(6304, "角色设定未填写完整，无法生成章节");
 
     private final int code;
     private final String message;

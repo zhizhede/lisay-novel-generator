@@ -147,7 +147,7 @@ public class SkillRegistry {
                 .allowToolCodes(po.getAllowToolCodes())
                 .maxToolLoop(po.getMaxToolLoop() == null ? 3 : po.getMaxToolLoop())
                 .status(status)
-                .version(po.getVersion() == null ? 1 : po.getVersion())
+                .version(po.getCacheVersion() == null ? 1 : po.getCacheVersion())
                 .updatedAt(po.getUpdateTime() == null ? OffsetDateTime.now() : po.getUpdateTime())
                 .build();
     }
