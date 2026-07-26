@@ -5,7 +5,6 @@ import {
   Delete,
   Edit,
   Plus,
-  Refresh,
   VideoPlay,
 } from '@element-plus/icons-vue'
 import {
@@ -188,12 +187,14 @@ function openEditProvider(p: AiProviderVO) {
 
 async function submitProvider() {
   await providerFormRef.value?.validate()
-  if (editingProvider.value) {
-    // 编辑时若 apiKey 留空，从 payload 删除（避免后端误以为要清空）
-    if (!providerForm.apiKey) {
-      delete providerForm.apiKey
+    if (editingProvider.value) {
+    // 编辑时若 apiKey 留空，从 payload 删除（避免后端误以为要清空）。
+    // 必须拷贝成普通对象再 delete：reactive() 包装的对象在 TS 看来字段是 required 的
+    const payload: Record<string, unknown> = { ...providerForm }
+    if (!payload.apiKey) {
+      delete payload.apiKey
     }
-    await updateMyProvider(editingProvider.value.providerCode, providerForm)
+    await updateMyProvider(editingProvider.value.providerCode, payload as AiProviderFormReq)
     ElMessage.success('更新成功')
   } else {
     await createMyProvider(providerForm)
@@ -299,7 +300,7 @@ onMounted(loadAll)
             </el-table-column>
             <el-table-column label="归属" width="100">
               <template #default>
-                <el-tag size="success" size="small">我的私有</el-tag>
+                <el-tag size="small" type="success">我的私有</el-tag>
               </template>
             </el-table-column>
             <el-table-column label="操作" width="280" fixed="right">
@@ -385,7 +386,7 @@ onMounted(loadAll)
             </el-table-column>
             <el-table-column label="归属" width="100">
               <template #default>
-                <el-tag size="success" size="small">我的私有</el-tag>
+                <el-tag size="small" type="success">我的私有</el-tag>
               </template>
             </el-table-column>
             <el-table-column label="操作" width="200" fixed="right">

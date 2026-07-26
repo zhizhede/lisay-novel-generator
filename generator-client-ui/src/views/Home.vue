@@ -1,6 +1,16 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { computed, ref, onMounted } from 'vue'
 import { healthCheck } from '@/api/novel'
+import { useUserStore } from '@/stores/user'
+
+const userStore = useUserStore()
+
+/** 欢迎语使用的显示名（昵称优先） */
+const displayName = computed(() => {
+  const u = userStore.userInfo
+  if (!u) return '游客'
+  return u.nickname || u.username || '游客'
+})
 
 const backendStatus = ref<'unknown' | 'ok' | 'fail'>('unknown')
 const statusText = ref('未检测')
@@ -26,7 +36,7 @@ onMounted(() => {
     <el-card class="welcome-card">
       <template #header>
         <div class="card-header">
-          <span>欢迎使用 Novel Generator</span>
+          <span>欢迎回来，{{ displayName }}</span>
         </div>
       </template>
       <p class="lead">

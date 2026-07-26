@@ -43,7 +43,9 @@ public class AuthInterceptor implements HandlerInterceptor {
     private static final Set<String> WHITE_LIST = Set.of(
             "/api/health",
             "/api/auth/login",
+            "/api/auth/register",
             "/api/auth/refresh",
+            "/api/auth/health",
             // admin 端
             "/api/admin/login",
             "/api/admin/health",

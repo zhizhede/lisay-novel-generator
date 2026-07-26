@@ -1,6 +1,7 @@
 package com.zzdzz.auth.client.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.zzdzz.auth.client.api.form.RegisterReq;
 import com.zzdzz.auth.client.api.vo.LoginResp;
 import com.zzdzz.auth.client.persistence.entity.ClientRoleDO;
 import com.zzdzz.auth.client.persistence.entity.ClientUserDO;
@@ -17,7 +18,9 @@ import com.zzdzz.common.result.ResultCode;
 import com.zzdzz.common.util.PasswordUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.Collections;
@@ -37,6 +40,81 @@ public class ClientAuthService {
     private final JwtUtil jwtUtil;
     private final SharedRefreshTokenService refreshTokenService;
     private final PasswordUtil passwordUtil;
+
+    /** 默认客户端用户角色 code（对应 {@code sys_client_role.code}，由 init 数据保证存在） */
+    private static final String DEFAULT_USER_ROLE_CODE = "USER";
+
+    /**
+     * 客户端用户注册。
+     *
+     * <p>流程：
+     * <ol>
+     *   <li>确认密码一致性（前端已校验，后端兜底）</li>
+     *   <li>预检 username 唯一性（避免依赖 DB 异常做流程控制）</li>
+     *   <li>插入 {@code sys_client_user}（密码 BCrypt）</li>
+     *   <li>按 {@code code='USER'} 查找默认角色 → 写入 {@code sys_client_user_role}</li>
+     * </ol>
+     *
+     * <p>角色查找按 {@code code} 而非硬编码 {@code id}：
+     * <ul>
+     *   <li>对 init SQL 零依赖（id 自增错乱、手工建库都不影响）</li>
+     *   <li>符合规约"按业务 code 引用角色"原则</li>
+     * </ul>
+     *
+     * <p>注册成功后不返回 token，由前端再走一次 {@link #login} 走统一 JWT 签发。
+     *
+     * @param req 注册请求
+     * @throws BizException {@code CLIENT_USER_ALREADY_EXISTS} / {@code PASSWORD_NOT_MATCH}
+     *                     / {@code INTERNAL_ERROR}（默认 USER 角色未初始化）
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void register(RegisterReq req) {
+        // 1. 确认密码一致性（前端校验后端兜底）
+        if (!req.getPassword().equals(req.getConfirmPassword())) {
+            throw new BizException(ResultCode.PASSWORD_NOT_MATCH);
+        }
+
+        // 2. 预检 username 唯一性（DB 软唯一索引兜底）
+        ClientUserDO existed = clientUserMapper.selectOne(
+                new LambdaQueryWrapper<ClientUserDO>()
+                        .eq(ClientUserDO::getUsername, req.getUsername())
+                        .eq(ClientUserDO::getDeleted, (short) 0));
+        if (existed != null) {
+            throw new BizException(ResultCode.CLIENT_USER_ALREADY_EXISTS);
+        }
+
+        // 3. 插入用户（密码 BCrypt，昵称默认 = 用户名）
+        ClientUserDO user = new ClientUserDO();
+        user.setUsername(req.getUsername());
+        user.setPasswordHash(passwordUtil.hash(req.getPassword()));
+        user.setNickname(req.getUsername());
+        user.setStatus((short) 1); // 启用
+        try {
+            clientUserMapper.insert(user);
+        } catch (DuplicateKeyException e) {
+            // 极端情况：并发预检失败，依赖 DB 唯一索引兜底
+            throw new BizException(ResultCode.CLIENT_USER_ALREADY_EXISTS);
+        }
+
+        // 4. 绑定默认 USER 角色（按 code 查 id，对 init SQL 零依赖）
+        ClientRoleDO defaultRole = clientRoleMapper.selectOne(
+                new LambdaQueryWrapper<ClientRoleDO>()
+                        .eq(ClientRoleDO::getCode, DEFAULT_USER_ROLE_CODE)
+                        .eq(ClientRoleDO::getDeleted, (short) 0));
+        if (defaultRole == null) {
+            // 极端情况：init SQL 没跑或被误删 → 用户注册必须失败，不能让用户卡在"无角色"状态
+            throw new BizException(ResultCode.INTERNAL_ERROR,
+                    "默认 USER 角色未初始化，请联系管理员检查 sys_client_role 表");
+        }
+        ClientUserRoleDO userRole = new ClientUserRoleDO();
+        userRole.setUserId(user.getId());
+        userRole.setRoleId(defaultRole.getId());
+        userRole.setStatus((short) 1);
+        clientUserRoleMapper.insert(userRole);
+
+        log.info("客户端用户注册成功: username={}, userId={}, roleCode={}",
+                req.getUsername(), user.getId(), DEFAULT_USER_ROLE_CODE);
+    }
 
     public LoginResp login(String username, String password, String device, String ip) {
         ClientUserDO user = clientUserMapper.selectOne(
