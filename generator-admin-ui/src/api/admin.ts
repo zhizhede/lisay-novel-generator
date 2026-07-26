@@ -49,7 +49,7 @@ export interface RoleInfo {
   code: string
   name: string
   description?: string
-  sort?: number
+  sortOrder?: number
   status: number
   permissionIds: number[]
   permissionDetails?: PermissionInfo[]
@@ -61,7 +61,7 @@ export interface RoleFormReq {
   code: string
   name: string
   description?: string
-  sort?: number
+  sortOrder?: number
   status?: number
   permissionIds?: number[]
 }

@@ -30,7 +30,7 @@ const form = reactive<RoleFormReq>({
   code: '',
   name: '',
   description: '',
-  sort: 0,
+  sortOrder: 0,
   status: 1,
   permissionIds: [],
 })
@@ -88,7 +88,7 @@ function handleCreate() {
   form.code = ''
   form.name = ''
   form.description = ''
-  form.sort = 0
+  form.sortOrder = 0
   form.status = 1
   form.permissionIds = []
   formDialogVisible.value = true
@@ -100,7 +100,7 @@ function handleEdit(row: RoleInfo) {
   form.code = row.code
   form.name = row.name
   form.description = row.description ?? ''
-  form.sort = row.sort ?? 0
+  form.sortOrder = row.sortOrder ?? 0
   form.status = row.status
   form.permissionIds = [...(row.permissionIds || [])]
   formDialogVisible.value = true
@@ -193,7 +193,7 @@ onMounted(loadData)
         <el-table-column prop="code" label="Code" width="180" />
         <el-table-column prop="name" label="名称" width="140" />
         <el-table-column prop="description" label="描述" min-width="180" show-overflow-tooltip />
-        <el-table-column prop="sort" label="排序" width="80" />
+        <el-table-column prop="sortOrder" label="排序" width="80" />
         <el-table-column prop="status" label="状态" width="80">
           <template #default="{ row }">
             <el-tag :type="row.status === 1 ? 'success' : 'info'" size="small">
@@ -258,7 +258,7 @@ onMounted(loadData)
           <el-input v-model="form.description" type="textarea" :rows="2" />
         </el-form-item>
         <el-form-item label="排序">
-          <el-input-number v-model="form.sort" :min="0" :max="9999" />
+          <el-input-number v-model="form.sortOrder" :min="0" :max="9999" />
         </el-form-item>
         <el-form-item label="状态">
           <el-switch v-model="form.status" :active-value="1" :inactive-value="0" />
