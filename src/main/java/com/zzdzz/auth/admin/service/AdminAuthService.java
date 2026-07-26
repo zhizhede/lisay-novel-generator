@@ -75,7 +75,7 @@ public class AdminAuthService {
                 new LambdaQueryWrapper<AdminUserRoleDO>().eq(AdminUserRoleDO::getUserId, userId));
         if (userRoles.isEmpty()) return Collections.emptyList();
         List<Long> roleIds = userRoles.stream().map(AdminUserRoleDO::getRoleId).toList();
-        return adminRoleMapper.selectBatchIds(roleIds).stream()
+        return adminRoleMapper.selectByIds(roleIds).stream()
                 .map(AdminRoleDO::getCode)
                 .filter(c -> c != null && !c.isBlank())
                 .toList();

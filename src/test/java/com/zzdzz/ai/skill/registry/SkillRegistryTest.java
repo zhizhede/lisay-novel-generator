@@ -29,7 +29,7 @@ class SkillRegistryTest {
         po.setDescription("desc-" + code);
         po.setSystemPrompt("prompt-" + code);
         po.setStatus(status);
-        po.setVersion(version);
+        po.setCacheVersion(version);
         po.setEnableRag(false);
         po.setMaxToolLoop(3);
         return po;

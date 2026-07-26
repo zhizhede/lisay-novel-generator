@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.jdbc.Sql;
 
@@ -64,7 +64,7 @@ class SkillEngineTimeoutTest {
     @Autowired SkillEngine engine;
     @Autowired SkillRegistry registry;
 
-    @MockBean LlmClient llmClient;
+    @MockitoBean LlmClient llmClient;
 
     @Test
     @DisplayName("60s 超时：慢 LLM 在超时阈值被中断")

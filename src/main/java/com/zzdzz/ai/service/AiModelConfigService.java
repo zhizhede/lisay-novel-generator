@@ -282,19 +282,28 @@ public class AiModelConfigService {
         if (providerCode == null || providerCode.isBlank()) {
             throw new BizException(ResultCode.AI_PROVIDER_NOT_FOUND, "Provider code 不能为空");
         }
-        // 1) 先按 isAdmin 决定首选 scope 查
-        Optional<AiProviderConfigDO> opt = providerMapper.selectByScopeAndOwner(
-                isAdmin ? ModelScope.GLOBAL.getCode() : ModelScope.USER.getCode(),
-                isAdmin ? 0L : currentUserId,
-                providerCode);
-        if (opt.isEmpty()) {
-            // 不在首选范围：报错
-            if (isAdmin) {
+        Optional<AiProviderConfigDO> opt;
+        if (isAdmin) {
+            // admin：仅 GLOBAL（与 createGlobal 对称）
+            opt = providerMapper.selectByScopeAndOwner(
+                    ModelScope.GLOBAL.getCode(), 0L, providerCode);
+            if (opt.isEmpty()) {
                 throw new BizException(ResultCode.AI_PROVIDER_NOT_FOUND,
                         "全局 Provider 不存在: " + providerCode);
             }
-            throw new BizException(ResultCode.AI_CONFIG_PROVIDER_PRIVATE_FORBIDDEN,
-                    "client 用户无权对全局 Provider 发起连通性测试: " + providerCode);
+        } else {
+            // client：可见 Provider = GLOBAL ∪ OWN-USER。
+            // 必须与 requireValidProviderForUser 一致——client Model 引用 admin 全局 Provider 是被允许的，
+            // 否则就会出现"创建 Model 通过 → 测连通失败"的口径不一致。
+            // 修正 solve-days 2026-07-27 day1 复盘:曾错误限制为 strict OWN-USER,导致 client 无法用 admin 共享的全局 Provider。
+            List<AiProviderConfigDO> visible = providerMapper.selectVisibleToUser(currentUserId);
+            opt = visible.stream()
+                    .filter(p -> providerCode.equals(p.getProviderCode()))
+                    .findFirst();
+            if (opt.isEmpty()) {
+                throw new BizException(ResultCode.AI_PROVIDER_NOT_FOUND,
+                        "Provider 不可见: " + providerCode);
+            }
         }
         AiProviderConfigDO p = opt.get();
         if (p.getDeleted() != 0) {
@@ -331,7 +340,14 @@ public class AiModelConfigService {
         }
     }
 
-    /** Client：校验 Provider 在用户可见范围（全局 OR 本人私有）。 */
+    /**
+     * Client：校验 Provider 在用户可见范围（GLOBAL ∪ OWN-USER）。
+     * <p>
+     * 业务原则：admin 端新增的 Provider（GLOBAL scope）就是给 client 端用户共享使用的,client 创建
+     * USER-scope Model 时可以直接引用这些 admin 全局 Provider。该约束需要与
+     * {@link #findProviderForConnectivity} 保持口径一致——后者也允许 client 命中 GLOBAL 可见 Provider,
+     * 否则会复现"建出 Model 却测不通"的失败闭环。
+     */
     private void requireValidProviderForUser(String providerCode, Long currentUserId) {
         List<AiProviderConfigDO> visible = providerMapper.selectVisibleToUser(currentUserId);
         boolean ok = visible.stream().anyMatch(p -> providerCode.equals(p.getProviderCode()));
@@ -368,13 +384,7 @@ public class AiModelConfigService {
     }
 
     private java.util.Map<String, Object> parseJsonObject(String json) {
-        if (json == null || json.isBlank()) {
-            return java.util.Collections.emptyMap();
-        }
-        try {
-            return jsonHelper.fromJson(json, java.util.Map.class);
-        } catch (Exception ignore) {
-            return java.util.Collections.emptyMap();
-        }
+        // jsonHelper.toMap 内部已处理空串/异常,且返回类型为 Map<String,Object> (无 raw type 警告)
+        return jsonHelper.toMap(json);
     }
 }

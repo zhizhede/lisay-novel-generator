@@ -15,7 +15,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.HttpEntity;
@@ -54,8 +54,8 @@ class SkillAdminApiIntegrationTest {
     @Autowired SkillRegistry registry;
     @Autowired AiSkillDefinitionService skillService;
     @Autowired ObjectMapper mapper;
-    @MockBean LlmClient llmClient;
-    @MockBean JwtUtil jwtUtil;
+    @MockitoBean LlmClient llmClient;
+    @MockitoBean JwtUtil jwtUtil;
 
     @BeforeEach
     void setUp() {
@@ -163,7 +163,7 @@ class SkillAdminApiIntegrationTest {
                 + "\"name\":\"Updated Name\","
                 + "\"description\":\"Updated desc\","
                 + "\"status\":1,"
-                + "\"version\":99,"
+                + "\"cacheVersion\":99,"
                 + "\"maxToolLoop\":3,"
                 + "\"enableRag\":false"
                 + "}";
@@ -182,7 +182,7 @@ class SkillAdminApiIntegrationTest {
         assertThat(def.getSystemPrompt())
                 .as("DB 中 systemPrompt 应已更新")
                 .startsWith("Updated prompt for test ");
-        assertThat(def.getVersion()).isEqualTo(99);
+        assertThat(def.getCacheVersion()).isEqualTo(99);
         // 缓存也更新了？
         assertThat(registry.getRequired(code).getSystemPrompt())
                 .as("缓存中 systemPrompt 应已 reload")

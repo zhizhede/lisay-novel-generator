@@ -98,7 +98,7 @@ class InitSqlExecutionTest {
 
         // 6. 验证 Skill 种子数据
         List<Map<String, Object>> skills = jdbc.queryForList(
-                "SELECT code, status, version FROM ai_skill_definition ORDER BY code");
+                "SELECT code, status, cache_version FROM ai_skill_definition ORDER BY code");
         assertThat(skills)
                 .as("3 条 Skill 种子数据")
                 .hasSize(3);
@@ -106,7 +106,7 @@ class InitSqlExecutionTest {
         // 第一条应是 novel.outline ACTIVE v1
         assertThat(skills.get(0).get("code")).isEqualTo("novel.outline");
         assertThat(skills.get(0).get("status")).isEqualTo("ACTIVE");
-        assertThat(((Number) skills.get(0).get("version")).intValue()).isEqualTo(1);
+        assertThat(((Number) skills.get(0).get("cache_version")).intValue()).isEqualTo(1);
 
         // 7. 验证 ai_knowledge_chunk 的 vector 列存在
         Integer vecCols = jdbc.queryForObject(

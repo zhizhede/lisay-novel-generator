@@ -301,7 +301,7 @@ public class AdminRoleManageService {
         List<Long> permissionIds = rps.stream().map(AdminRolePermissionDO::getPermissionId).toList();
         List<PermissionVO> details = Collections.emptyList();
         if (withPermissions && !permissionIds.isEmpty()) {
-            details = adminPermissionMapper.selectBatchIds(permissionIds).stream()
+            details = adminPermissionMapper.selectByIds(permissionIds).stream()
                     .map(this::toAdminPermissionVO).toList();
         }
         return RoleVO.builder()
@@ -324,7 +324,7 @@ public class AdminRoleManageService {
         List<Long> permissionIds = rps.stream().map(ClientRolePermissionDO::getPermissionId).toList();
         List<PermissionVO> details = Collections.emptyList();
         if (withPermissions && !permissionIds.isEmpty()) {
-            details = clientPermissionMapper.selectBatchIds(permissionIds).stream()
+            details = clientPermissionMapper.selectByIds(permissionIds).stream()
                     .map(this::toClientPermissionVO).toList();
         }
         return RoleVO.builder()

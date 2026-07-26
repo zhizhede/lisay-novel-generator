@@ -51,19 +51,19 @@ public class AiSkillDefinitionDO extends BaseAuditEntity {
     private Boolean enableRag;
 
     /** 对应 DDL：{@code rag_config JSONB}（P3 真正用） */
-    @TableField(typeHandler = JacksonTypeHandler.class, updateStrategy = FieldStrategy.IGNORED)
+    @TableField(typeHandler = JacksonTypeHandler.class, updateStrategy = FieldStrategy.ALWAYS)
     private List<?> ragConfig;
 
     /** 对应 DDL：{@code allow_tool_codes JSONB} */
-    @TableField(typeHandler = JacksonTypeHandler.class, updateStrategy = FieldStrategy.IGNORED)
+    @TableField(typeHandler = JacksonTypeHandler.class, updateStrategy = FieldStrategy.ALWAYS)
     private List<String> allowToolCodes;
 
     /** 对应 DDL：{@code model_constraint JSONB}（P2 真正用） */
-    @TableField(typeHandler = JacksonTypeHandler.class, updateStrategy = FieldStrategy.IGNORED)
+    @TableField(typeHandler = JacksonTypeHandler.class, updateStrategy = FieldStrategy.ALWAYS)
     private List<?> modelConstraint;
 
     /** 对应 DDL：{@code llm_params JSONB} */
-    @TableField(typeHandler = JacksonTypeHandler.class, updateStrategy = FieldStrategy.IGNORED)
+    @TableField(typeHandler = JacksonTypeHandler.class, updateStrategy = FieldStrategy.ALWAYS)
     private List<?> llmParams;
 
     private Integer maxToolLoop;
@@ -71,8 +71,23 @@ public class AiSkillDefinitionDO extends BaseAuditEntity {
     /** status 字段不进基类，子类按业务声明（语义：1=启用 0=禁用；与 DB SMALLINT 对齐） */
     private Short status;
 
-    /** 版本号（每次修改 +1，用于缓存失效） */
-    private Integer version;
+    /**
+     * Skill 定义缓存版本号（P3-now 2026-07-26 改名，原 {@code version}）。
+     * <p>
+     * 与 {@link BaseAuditEntity#version}（MP 乐观锁）不同——本字段是<b>业务版本号</b>：
+     * Skill JSON 内容变更时 +1，用于：
+     * <ul>
+     *   <li>SkillRegistryInitializer 热 reload 时检测变更</li>
+     *   <li>Redis 缓存 key 版本控制（避免脏读）</li>
+     *   <li>运维审计（哪个版本被谁编辑过）</li>
+     * </ul>
+     * <p>
+     * 字段重命名原因（详见 migrate-30-add-version-column.sql）：
+     * BaseAuditEntity 6 字段升级时新增乐观锁 {@code version} 字段，
+     * 与本业务版本号语义冲突，故统一重命名为 {@code cache_version}。
+     */
+    @TableField(value = "cache_version")
+    private Integer cacheVersion;
 
     /** 默认空列表，避免 NPE */
     public List<String> getAllowToolCodes() {

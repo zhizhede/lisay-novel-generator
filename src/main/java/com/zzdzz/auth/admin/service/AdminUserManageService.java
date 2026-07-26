@@ -326,7 +326,7 @@ public class AdminUserManageService {
                 new LambdaQueryWrapper<AdminUserRoleDO>().eq(AdminUserRoleDO::getUserId, u.getId()));
         List<Long> roleIds = urs.stream().map(AdminUserRoleDO::getRoleId).toList();
         List<String> roleCodes = urs.isEmpty() ? Collections.emptyList()
-                : adminRoleMapper.selectBatchIds(roleIds).stream().map(AdminRoleDO::getCode).toList();
+                : adminRoleMapper.selectByIds(roleIds).stream().map(AdminRoleDO::getCode).toList();
         return UserVO.builder()
                 .id(u.getId())
                 .userType("ADMIN")
@@ -347,7 +347,7 @@ public class AdminUserManageService {
                 new LambdaQueryWrapper<ClientUserRoleDO>().eq(ClientUserRoleDO::getUserId, u.getId()));
         List<Long> roleIds = urs.stream().map(ClientUserRoleDO::getRoleId).toList();
         List<String> roleCodes = urs.isEmpty() ? Collections.emptyList()
-                : clientRoleMapper.selectBatchIds(roleIds).stream().map(ClientRoleDO::getCode).toList();
+                : clientRoleMapper.selectByIds(roleIds).stream().map(ClientRoleDO::getCode).toList();
         return UserVO.builder()
                 .id(u.getId())
                 .userType("CLIENT")

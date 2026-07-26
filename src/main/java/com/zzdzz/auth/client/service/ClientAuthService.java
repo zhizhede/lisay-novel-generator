@@ -176,7 +176,7 @@ public class ClientAuthService {
                 new LambdaQueryWrapper<ClientUserRoleDO>().eq(ClientUserRoleDO::getUserId, userId));
         if (userRoles.isEmpty()) return Collections.emptyList();
         List<Long> roleIds = userRoles.stream().map(ClientUserRoleDO::getRoleId).toList();
-        return clientRoleMapper.selectBatchIds(roleIds).stream()
+        return clientRoleMapper.selectByIds(roleIds).stream()
                 .map(ClientRoleDO::getCode)
                 .filter(c -> c != null && !c.isBlank())
                 .toList();

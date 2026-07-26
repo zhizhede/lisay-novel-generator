@@ -57,7 +57,7 @@ class HotReloadE2ETest {
 
         // 2. 真实 DB update（用真 Service）
         AiSkillDefinitionDO def = service.findByCode("test.reload").orElseThrow();
-        def.setVersion(99);
+        def.setCacheVersion(99);
         service.updateByCodeSafe(def);
 
         // 3. 触发 reload（不重启服务）
@@ -77,7 +77,7 @@ class HotReloadE2ETest {
         // 真实 DB 改 DISABLED
         AiSkillDefinitionDO def = service.findByCode("test.disabled").orElseThrow();
         def.setStatus(AiConstants.SKILL_STATUS_DISABLED_NUMERIC);
-        def.setVersion(2);
+        def.setCacheVersion(2);
         service.updateByCodeSafe(def);
 
         boolean ok = registry.reload("test.disabled");
@@ -111,7 +111,7 @@ class HotReloadE2ETest {
         // 真实 DB 修改 prompt
         AiSkillDefinitionDO def = service.findByCode("test.prompt").orElseThrow();
         def.setSystemPrompt("New Prompt via real DB");
-        def.setVersion(2);
+        def.setCacheVersion(2);
         service.updateByCodeSafe(def);
 
         registry.reload("test.prompt");
