@@ -19,7 +19,7 @@
 
 ### 1.2 其它硬约束
 
-- 主键：`id BIGSERIAL PRIMARY KEY`
+- 主键：**按业务域拆分策略**，详见 §1.3
 - 时间统一 `TIMESTAMPTZ`（不带时区的时间字段一律禁止）
 - 软删除：`WHERE deleted = 0`，禁止硬删业务数据
 - 软唯一：部分唯一索引 `CREATE UNIQUE INDEX ... ON ... (col) WHERE deleted = 0`
@@ -27,6 +27,26 @@
 - 表名 `snake_case` + 业务前缀（`sys_` / `ai_` / `biz_` 等），列名 `snake_case`
 - `update_time` 自动刷新推荐 DB 触发器（`BEFORE UPDATE`），见 `migrate-1-统一软删除规范.sql` 参考
 - **`status` 字段不进 `BaseAuditEntity` 基类**（启用/禁用 vs 激活/草稿 vs 成功/失败，跨业务表语义不一致），由子类按业务语义声明，详见 §3.4
+
+### 1.3 PK 策略（按业务域拆分）
+
+> **决策原因**：P2-now 阶段识别出 PK 策略冲突——ai 域 4 张表用 DB 序列（AUTO），auth 域 14 张 POJO 用雪花算法（ASSIGN_ID）。两套方案各有合理性：雪花全局唯一且跨域 JOIN 友好；AUTO 单调递增且 DB 端可观测。经 2026-07-26 grilling 决策：**按业务域归属自动套用，不强制统一**。
+
+#### PK 类型映射表
+
+| 业务域 | 子包 | 表前缀 | PK 类型 | Entity `@TableId` | 生成位置 |
+|---|---|---|---|---|---|
+| **auth 域** | `com.zzdzz.auth.admin` / `.client` | `sys_*` | `BIGINT PRIMARY KEY` | `IdType.ASSIGN_ID` | Java 端（雪花算法） |
+| **ai 域** | `com.zzdzz.ai` | `ai_*` | `BIGSERIAL PRIMARY KEY` | `IdType.AUTO` | DB 端 `nextval()` |
+| **审计域** | `com.zzdzz.ai`（共享） | `audit_log` | `BIGSERIAL PRIMARY KEY` | `IdType.AUTO` | DB 端 `nextval()` |
+
+#### 适用范围
+
+- **新增业务表**：按 `com.zzdzz.<domain>.persistence.entity.*` 包路径自动归类——`auth.*` 包下用雪花（`BIGINT` + `ASSIGN_ID`），`ai.*` 包下用 AUTO（`BIGSERIAL` + `AUTO`）
+- **PR 自检**：§3.2.6 第 6 项"PK 策略一致性"必须过——Entity 的 `@TableId` 类型必须与表 DDL 的 PK 类型匹配（雪花写入 BIGINT 列无问题；AUTO 必须配 BIGSERIAL 否则序列空转）
+- **跨域 FK**：雪花 ID（64-bit）可写入 BIGSERIAL 列但不消费序列；不允许 AUTO 表 id 引用雪花表 id 时出现 id 冲突（雪花全局唯一，序列单库唯一，跨域 join 不会出现重复 id）
+
+> **P3 演进脚注**：未来 P3 重构时评审是否统一 PK 策略（统一雪花 / 统一 AUTO / 维持拆分）。本规约不绑定 P3 决策，避免"以今度古"。
 
 ---
 
