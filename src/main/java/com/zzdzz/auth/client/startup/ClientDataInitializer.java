@@ -14,24 +14,23 @@ import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.List;
-
 /**
  * 客户端 default data initializer — 启动时兜底建数据。
  *
  * <p><b>修复 register() 强依赖 init SQL 的缺陷</b>。
  * 之前 {@code ClientAuthService.register()} 假设 {@code sys_client_role} 已经有
- * code='USER' 的角色；假设 {@code sys_client_role_permission} 已绑 11 个 ai:client-* 权限。
+ * code='USER' 的角色；假设 {@code sys_client_role_permission} 已绑 ai:client-* 权限。
  * 如果 init-30 / init-81 没跑过，register() 会直接抛 INTERNAL_ERROR，新用户注册失败。
  *
  * <p>本类在 Spring Boot 启动时（@Order(1) 最早跑）兜底建数据：
  * <ul>
- *   <li>{@code sys_client_role} → 补 USER / VIP 两个角色（id 走 ASSIGN_ID，不强绑 1）</li>
- *   <li>{@code sys_client_permission} → 补 11 个 ai:client-* 权限码（id 固定 513-523）</li>
- *   <li>{@code sys_client_role_permission} → 把 USER 角色绑上这 11 个权限</li>
+ *   <li>{@code sys_client_role} → 补 USER / VIP 两个角色</li>
+ *   <li>{@code sys_client_permission} → 补 ai:client-* 权限码（id 由 MyBatis-Plus ASSIGN_ID 生成，<b>不硬编码</b>）</li>
+ *   <li>{@code sys_client_role_permission} → 把 USER 角色绑上所有 ai:client-* 权限</li>
  * </ul>
  *
- * <p>完全 idempotent（按 code 判存在，跳过已存在项），可重复执行。
+ * <p><b>完全 idempotent：按 code 判存在，按 code 判绑定，跳过已存在项</b>。
+ * 多次启动、init SQL 已跑 / 没跑 / 部分跑都安全。
  *
  * <p>与 {@code db/init/init-*.sql} 协作而非替代：SQL 跑过 → 启动跳过；SQL 没跑 → 启动补。
  */
@@ -77,43 +76,62 @@ public class ClientDataInitializer implements CommandLineRunner {
     }
 
     // ============================================================
-    // 2. 兜底 11 个 ai:client-* 权限码
+    // 2. 兜底 ai:client-* 权限码（id 走 ASSIGN_ID，不硬编码）
     // ============================================================
 
-    /** 11 个权限码定义（id 固定，对齐原 init-80/81 的设计） */
-    private record PermDef(long id, String code, String name) {}
+    /** 权限码定义：只声明 code+name，id 由 MyBatis-Plus ASSIGN_ID 自动生成 */
+    private record PermDef(String code, String name) {}
 
-    private static final List<PermDef> ALL_PERMS = List.of(
-            new PermDef(513, "ai:client-provider:list",   "查询客户端 AI 服务商"),
-            new PermDef(514, "ai:client-provider:create", "创建客户端 AI 服务商"),
-            new PermDef(515, "ai:client-provider:update", "更新客户端 AI 服务商"),
-            new PermDef(516, "ai:client-provider:delete", "删除客户端 AI 服务商"),
-            new PermDef(517, "ai:client-provider:toggle", "启用/禁用 AI 服务商"),
-            new PermDef(518, "ai:client-provider:test",   "测试客户端 AI 服务商"),
-            new PermDef(519, "ai:client-model:list",      "查询客户端 AI 模型"),
-            new PermDef(520, "ai:client-model:create",    "创建客户端 AI 模型"),
-            new PermDef(521, "ai:client-model:update",    "更新客户端 AI 模型"),
-            new PermDef(522, "ai:client-model:delete",    "删除客户端 AI 模型"),
-            new PermDef(523, "ai:client-model:toggle",    "启用/禁用 AI 模型")
+    /**
+     * 兜底权限码清单。
+     *
+     * <p>新增权限码时，只需在此处加一行（按字母序排列）。id 自动生成，避免与 init SQL 已有 id 冲突。
+     *
+     * <p>当前覆盖范围（与 {@code init-81-client-ai-config-permissions.sql} 对齐，并补齐 2 个 init-81 漏的）：
+     * <ul>
+     *   <li>ai:client-provider:*  6 个（list / create / update / delete / toggle / test）</li>
+     *   <li>ai:client-model:*     5 个（list / create / update / delete / toggle）</li>
+     * </ul>
+     */
+    private static final java.util.List<PermDef> ALL_PERMS = java.util.List.of(
+            new PermDef("ai:client-model:create",    "创建客户端 AI 模型"),
+            new PermDef("ai:client-model:delete",    "删除客户端 AI 模型"),
+            new PermDef("ai:client-model:list",      "查询客户端 AI 模型"),
+            new PermDef("ai:client-model:toggle",    "启用/禁用 AI 模型"),
+            new PermDef("ai:client-model:update",    "更新客户端 AI 模型"),
+            new PermDef("ai:client-provider:create", "创建客户端 AI 服务商"),
+            new PermDef("ai:client-provider:delete", "删除客户端 AI 服务商"),
+            new PermDef("ai:client-provider:list",   "查询客户端 AI 服务商"),
+            new PermDef("ai:client-provider:test",   "测试客户端 AI 服务商"),
+            new PermDef("ai:client-provider:toggle", "启用/禁用 AI 服务商"),
+            new PermDef("ai:client-provider:update", "更新客户端 AI 服务商")
     );
 
     private void ensurePermissions() {
         for (PermDef def : ALL_PERMS) {
-            if (clientPermissionMapper.selectById(def.id()) != null) {
+            if (existsPermissionByCode(def.code())) {
                 continue;
             }
             ClientPermissionDO perm = new ClientPermissionDO();
-            perm.setId(def.id());
+            // 不设 id → 由 MyBatis-Plus MetaObjectHandler / DB sequence 自动生成
             perm.setCode(def.code());
             perm.setName(def.name());
             perm.setStatus((short) 1);
             clientPermissionMapper.insert(perm);
-            log.info("[ClientDataInitializer] 插入权限: id={}, code={}", def.id(), def.code());
+            log.info("[ClientDataInitializer] 插入权限: id={}, code={}", perm.getId(), def.code());
         }
     }
 
+    private boolean existsPermissionByCode(String code) {
+        return clientPermissionMapper.selectCount(
+                new LambdaQueryWrapper<ClientPermissionDO>()
+                        .eq(ClientPermissionDO::getCode, code)
+                        .eq(ClientPermissionDO::getDeleted, (short) 0)
+        ) > 0;
+    }
+
     // ============================================================
-    // 3. 兜底 USER 角色 ↔ 11 个权限的绑定
+    // 3. 兜底 USER 角色 ↔ ai:client-* 权限的绑定
     // ============================================================
 
     private void ensureRolePermissionBindings() {
@@ -129,17 +147,26 @@ public class ClientDataInitializer implements CommandLineRunner {
 
         int bound = 0;
         for (PermDef def : ALL_PERMS) {
-            if (existsRolePermission(userRole.getId(), def.id())) {
+            // 按 code 查 perm 的实际 id（不能用 ALL_PERMS 里的硬编码 id — 已删除）
+            ClientPermissionDO perm = clientPermissionMapper.selectOne(
+                    new LambdaQueryWrapper<ClientPermissionDO>()
+                            .eq(ClientPermissionDO::getCode, def.code())
+                            .eq(ClientPermissionDO::getDeleted, (short) 0));
+            if (perm == null) {
+                log.warn("[ClientDataInitializer] 权限码 {} 不存在，跳过绑定", def.code());
+                continue;
+            }
+            if (existsRolePermission(userRole.getId(), perm.getId())) {
                 continue;
             }
             ClientRolePermissionDO rp = new ClientRolePermissionDO();
             rp.setRoleId(userRole.getId());
-            rp.setPermissionId(def.id());
+            rp.setPermissionId(perm.getId());
             rp.setStatus((short) 1);
             clientRolePermissionMapper.insert(rp);
             bound++;
         }
-        log.info("[ClientDataInitializer] USER 角色新增绑定 {} 条 ai:client-* 权限（累计 11 条）", bound);
+        log.info("[ClientDataInitializer] USER 角色新增绑定 {} 条 ai:client-* 权限", bound);
     }
 
     private boolean existsRolePermission(Long roleId, Long permId) {
