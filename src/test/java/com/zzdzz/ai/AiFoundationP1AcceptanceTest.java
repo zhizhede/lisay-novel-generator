@@ -143,38 +143,39 @@ class AiFoundationP1AcceptanceTest {
     }
 
     @Test
-    @DisplayName("application.yml 新结构：ai.providers.list + ai.models.{default, list}")
+    @DisplayName("P1 新结构 provider/model 配置（P2-now yml → DB 化后改测 seed SQL）")
     void shouldHaveP1YamlStructure() throws Exception {
-        Yaml yaml = new Yaml();
-        Map<String, Object> root;
-        try (InputStream in = new ClassPathResource("application.yml").getInputStream()) {
-            root = yaml.load(in);
-        }
-        @SuppressWarnings("unchecked")
-        Map<String, Object> ai = (Map<String, Object>) root.get("ai");
-        assertThat(ai).isNotNull();
+        // P2-now 把 ai.providers / ai.models 从 yml 搬到 DB（ai_provider_config / ai_model_config）
+        // 验收测试改为读 seed SQL 文件验证 P1 新结构的迁移完整性
 
-        // providers.list
-        @SuppressWarnings("unchecked")
-        Map<String, Object> providers = (Map<String, Object>) ai.get("providers");
-        assertThat(providers).isNotNull();
-        @SuppressWarnings("unchecked")
-        java.util.List<Map<String, Object>> providerList =
-                (java.util.List<Map<String, Object>>) providers.get("list");
-        assertThat(providerList).isNotEmpty();
-        assertThat(providerList.get(0)).containsKey("code");
-        assertThat(providerList.get(0)).containsKey("base-url");
+        String providerSeed = new String(
+            new ClassPathResource("db/seed/seed-10-provider.sql").getInputStream().readAllBytes(),
+            java.nio.charset.StandardCharsets.UTF_8
+        );
+        String modelSeed = new String(
+            new ClassPathResource("db/seed/seed-20-model.sql").getInputStream().readAllBytes(),
+            java.nio.charset.StandardCharsets.UTF_8
+        );
 
-        // models.default-model + models.list（绑定到 AiYamlProperties.Models.defaultModel）
-        @SuppressWarnings("unchecked")
-        Map<String, Object> models = (Map<String, Object>) ai.get("models");
-        assertThat(models.get("default-model")).isNotNull();
-        @SuppressWarnings("unchecked")
-        java.util.List<Map<String, Object>> modelList =
-                (java.util.List<Map<String, Object>>) models.get("list");
-        assertThat(modelList).isNotEmpty();
-        // CHAT 类型大写
-        assertThat(modelList.get(0).get("type")).isIn("CHAT", "EMBED");
+        // provider 必须含 code + base-url + api-key + default-model + timeout-millis
+        assertThat(providerSeed)
+            .as("seed-10-provider.sql 应含 provider code")
+            .contains("'openai-compatible'")
+            .contains("'gpt-4o-mini'")
+            .contains("base_url")
+            .contains("api_key")
+            .contains("default_model")
+            .contains("timeout_millis");
+
+        // model 必须含 code + provider + type（CHAT/EMBED）+ enabled + priority + max_tokens
+        assertThat(modelSeed)
+            .as("seed-20-model.sql 应含 model code")
+            .contains("'gpt-4o-mini'")
+            .contains("'text-embedding-3-small'")
+            .contains("provider_code")
+            .contains("model_type");
+        // CHAT/EMBED 类型大写断言（与 P1 yml 行为一致）
+        assertThat(modelSeed).containsAnyOf("'CHAT'", "'EMBED'");
     }
 
     @Test

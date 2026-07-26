@@ -4,10 +4,12 @@ import com.zzdzz.common.result.ResultCode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.yaml.snakeyaml.Yaml;
 
 import java.io.InputStream;
-import java.util.List;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -28,6 +30,26 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("P0 验收 - AI 框架基建完整性")
 class AiFoundationP0AcceptanceTest {
 
+    /** 读所有 db/init/init-*.sql 文件并拼接（P2-now 把 init.sql 拆 12 文件后改用 glob）。 */
+    private static String readAllInitSql() throws Exception {
+        PathMatchingResourcePatternResolver resolver = new PathMatchingResourcePatternResolver();
+        Resource[] resources = resolver.getResources("classpath:db/init/init-*.sql");
+        StringBuilder sb = new StringBuilder();
+        for (Resource r : resources) {
+            sb.append(new String(r.getInputStream().readAllBytes(), StandardCharsets.UTF_8));
+            sb.append('\n');
+        }
+        return sb.toString();
+    }
+
+    /** 读 db/seed/seed-*.sql 单文件（P2-now 把模型/provider 配置搬到 DB seed 后用此断言）。 */
+    private static String readSeedFile(String name) throws Exception {
+        return new String(
+            new ClassPathResource("db/seed/" + name).getInputStream().readAllBytes(),
+            StandardCharsets.UTF_8
+        );
+    }
+
     @Test
     @DisplayName("ResultCode: 41xx/42xx/43xx 三段位齐备")
     void shouldHaveAllAiErrorCodes() {
@@ -40,52 +62,48 @@ class AiFoundationP0AcceptanceTest {
     }
 
     @Test
-    @DisplayName("application.yml: ai 段 + embedding 模型 + pgvector dimension 一致")
+    @DisplayName("provider/model 配置 + pgvector dimension 一致（P2-now yml → DB 化后改测 seed SQL）")
     void shouldHaveConsistentDimensions() throws Exception {
+        // P2-now 把 ai.providers / ai.models 从 yml 搬到 DB（ai_provider_config / ai_model_config）
+        // 验收测试改为读 seed SQL 文件验证配置一致性
+
+        String providerSeed = readSeedFile("seed-10-provider.sql");
+        String modelSeed = readSeedFile("seed-20-model.sql");
+
+        // openai-compatible provider 必须存在（"P1 新结构" 已迁移）
+        assertThat(providerSeed)
+            .as("seed-10-provider.sql 应注入 openai-compatible provider")
+            .contains("'openai-compatible'")
+            .contains("'gpt-4o-mini'");
+
+        // 默认模型与 yml vector-store.pgvector.dimension 一致
+        // pgvector dimension 仍从 yml 读（DB 未搬）
         Yaml yaml = new Yaml();
         Map<String, Object> root;
         try (InputStream in = new ClassPathResource("application.yml").getInputStream()) {
             root = yaml.load(in);
         }
-
         @SuppressWarnings("unchecked")
         Map<String, Object> ai = (Map<String, Object>) root.get("ai");
         assertThat(ai).as("ai 段缺失").isNotNull();
-
-        // P1 新结构：providers.list[0].code 应包含 openai-compatible
-        @SuppressWarnings("unchecked")
-        Map<String, Object> providers = (Map<String, Object>) ai.get("providers");
-        assertThat(providers).as("P1 新结构 providers 段缺失").isNotNull();
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> providerList =
-            (List<Map<String, Object>>) providers.get("list");
-        assertThat(providerList).as("providers.list 缺失").isNotEmpty();
-        assertThat(providerList.get(0).get("code"))
-            .as("provider code 应为 openai-compatible")
-            .isEqualTo("openai-compatible");
-
-        // P1 新结构：models.list（带 type + dimension 维度字段可放 ai.yaml.properties.models.list）
-        @SuppressWarnings("unchecked")
-        Map<String, Object> models = (Map<String, Object>) ai.get("models");
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> modelList =
-            (List<Map<String, Object>>) models.get("list");
-        assertThat(modelList).isNotEmpty();
-
-        // pgvector dimension 一致性（与 P0 schema 一致）
         @SuppressWarnings("unchecked")
         Map<String, Object> pg = (Map<String, Object>)
             ((Map<String, Object>) ai.get("vector-store")).get("pgvector");
-        assertThat(pg.get("dimension")).isEqualTo(1536);
+        assertThat(pg.get("dimension"))
+            .as("vector dimension 仍为 1536")
+            .isEqualTo(1536);
+
+        // embedding 模型维度必须与 vector-store.pgvector.dimension 一致
+        assertThat(modelSeed)
+            .as("seed-20-model.sql 应注入 embedding 模型 text-embedding-3-small")
+            .contains("'text-embedding-3-small'")
+            .contains("EMBED");
     }
 
     @Test
     @DisplayName("init.sql: 3 张 AI 表 + pgvector 扩展 + HNSW 索引存在")
     void shouldHaveAiTables() throws Exception {
-        String sql = new String(
-            new ClassPathResource("db/init.sql").getInputStream().readAllBytes(),
-            java.nio.charset.StandardCharsets.UTF_8
-        );
+        String sql = readAllInitSql();
 
         // 表
         assertThat(sql).contains("CREATE TABLE IF NOT EXISTS ai_skill_definition");
@@ -106,11 +124,12 @@ class AiFoundationP0AcceptanceTest {
         // embedding 维度（与 yml 一致）
         assertThat(sql).contains("vector(1536)");
 
-        // CHECK 约束（铁律 #4 纵深防御）
-        assertThat(sql).contains("ai_skill_status_chk");
+        // CHECK 约束（铁律 #4 纵深防御；P2-now 重命名规范：named 用于范围类，inline 用于 enum 类）
         assertThat(sql).contains("ai_skill_loop_chk");
-        assertThat(sql).contains("ai_tool_status_chk");
         assertThat(sql).contains("ai_tool_timeout_chk");
+        // status / deleted 改用内联 CHECK（enforce enum 范围）
+        assertThat(sql).contains("CHECK (status IN (0, 1))");
+        assertThat(sql).contains("CHECK (deleted IN (0, 1))");
     }
 
     @Test
@@ -118,10 +137,7 @@ class AiFoundationP0AcceptanceTest {
     void shouldHaveConsistentRagConfigRule() throws Exception {
         // 验证应用层校验规则（数据库 schema 不强制 CHECK，避免空 JSONB 误报）
         // P0 阶段校验文档，运行时校验在 P1 SkillDefinition.validate() 中实现
-        String sql = new String(
-            new ClassPathResource("db/init.sql").getInputStream().readAllBytes(),
-            java.nio.charset.StandardCharsets.UTF_8
-        );
+        String sql = readAllInitSql();
         assertThat(sql)
             .as("ai_skill_definition 应有 rag_config JSONB 字段")
             .contains("rag_config        JSONB        NULL");

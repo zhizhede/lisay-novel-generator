@@ -15,63 +15,77 @@ INSERT INTO ai_skill_definition (
     enable_rag, rag_config, allow_tool_codes,
     model_constraint, llm_params,
     max_tool_loop, status, version,
-    created_at, updated_at, created_by, updated_by
+    create_time, update_time, created_by, updated_by
 ) VALUES
 ('test.reload', 'Reload Test', 'For hot reload e2e', 'You are helpful.',
  false, '[]'::jsonb, '[]'::jsonb,
  '[]'::jsonb, '[]'::jsonb,
- 3, 'ACTIVE', 1,
+ 3, 1, 1,
  NOW(), NOW(), 1, 1),
 
 ('test.health', 'Health Test', 'For admin health', 'p',
  false, '[]'::jsonb, '[]'::jsonb,
  '[]'::jsonb, '[]'::jsonb,
- 3, 'ACTIVE', 1,
+ 3, 1, 1,
  NOW(), NOW(), 1, 1),
 
 ('test.e2e', 'E2E Test', 'For end-to-end invocation', 'You are a helpful assistant.',
  false, '[]'::jsonb, '[]'::jsonb,
  '[]'::jsonb, '[]'::jsonb,
- 3, 'ACTIVE', 1,
+ 3, 1, 1,
  NOW(), NOW(), 1, 1),
 
 ('test.cn', 'Chinese Test', 'For UTF-8 prompt', 'You handle Chinese well.',
  false, '[]'::jsonb, '[]'::jsonb,
  '[]'::jsonb, '[]'::jsonb,
- 3, 'ACTIVE', 1,
+ 3, 1, 1,
  NOW(), NOW(), 1, 1),
 
 ('test.timeout', 'Timeout Test', 'For timeout test', 'p',
  false, '[]'::jsonb, '[]'::jsonb,
  '[]'::jsonb, '[]'::jsonb,
- 3, 'ACTIVE', 1,
+ 3, 1, 1,
  NOW(), NOW(), 1, 1),
 
 ('test.full', 'Full Path Test', 'For full path test', 'You are a helpful assistant. Topic: ${topic}',
  false, '[]'::jsonb, '[]'::jsonb,
  '[]'::jsonb, '[]'::jsonb,
- 3, 'ACTIVE', 1,
+ 3, 1, 1,
  NOW(), NOW(), 1, 1),
 
 ('test.disabled', 'Disabled Test', 'For disabled status', 'p',
  false, '[]'::jsonb, '[]'::jsonb,
  '[]'::jsonb, '[]'::jsonb,
- 3, 'ACTIVE', 1,
+ 3, 1, 1,
  NOW(), NOW(), 1, 1),
 
 ('test.gone', 'Gone Test', 'For absent test', 'p',
  false, '[]'::jsonb, '[]'::jsonb,
  '[]'::jsonb, '[]'::jsonb,
- 3, 'ACTIVE', 1,
+ 3, 1, 1,
  NOW(), NOW(), 1, 1),
 
 ('test.prompt', 'Prompt Test', 'For prompt change test', 'p',
  false, '[]'::jsonb, '[]'::jsonb,
  '[]'::jsonb, '[]'::jsonb,
- 3, 'ACTIVE', 1,
+ 3, 1, 1,
  NOW(), NOW(), 1, 1)
-ON CONFLICT (code) DO UPDATE SET
+ON CONFLICT (code) WHERE deleted = 0 DO UPDATE SET
     system_prompt = EXCLUDED.system_prompt,
     status = EXCLUDED.status,
     version = 1,
-    updated_at = NOW();
+    update_time = NOW();
+
+-- ============================================================
+-- test-model 注入（ai_model_config）
+-- 为 SkillEngineIntegrationTest.shouldWireAllBeans 提供期望的模型
+-- ModelRouter 启动时从 ai_model_config selectAllEnabled() 读取，
+-- 该测试期望模型列表包含 'test-model'
+-- ============================================================
+INSERT INTO ai_model_config (
+    model_code, model_name, provider_code, model_type,
+    max_tokens, priority, status, is_default
+) VALUES (
+    'test-model', 'test-model', 'openai-compatible', 'CHAT',
+    4096, 5, 1, 0
+) ON CONFLICT (scope_type, owner_user_id, model_code) WHERE deleted = 0 DO NOTHING;
