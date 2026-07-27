@@ -82,15 +82,16 @@ public final class PasswordUtil {
      */
     public boolean verify(String plain, String stored) {
         if (plain == null || stored == null) return false;
-        if (!isEncryptEnabled()) {
-            // 明文比对
-            return plain.equals(stored);
+        // BCrypt hash 格式：$2a$ / $2b$ / $2y$ 开头 → 自动用 BCrypt 校验（与 RSA 开关解耦）
+        // 其他 → 明文比对（dev/测试环境，向后兼容）
+        if (stored.startsWith("$2")) {
+            try {
+                return BCrypt.checkpw(plain, stored);
+            } catch (Exception e) {
+                return false;
+            }
         }
-        try {
-            return BCrypt.checkpw(plain, stored);
-        } catch (Exception e) {
-            return false;
-        }
+        return plain.equals(stored);
     }
 
     /** 获取公钥 PEM（前端用）。RSA 未启用时返回 null。 */
