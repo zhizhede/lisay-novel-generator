@@ -118,6 +118,7 @@ public class NovelProjectService {
         eventType = NovelConstants.EVENT_PROJECT_CREATED,
         entityType = "novel_project",
         entityIdSpel = "#result",
+        projectIdSpel = "#result",
         remark = "'创建小说项目: ' + #form.title"
     )
     public Long create(NovelProjectCreateFormReq form) {
@@ -154,6 +155,7 @@ public class NovelProjectService {
         eventType = NovelConstants.EVENT_PROJECT_UPDATED,
         entityType = "novel_project",
         entityIdSpel = "#id",
+        projectIdSpel = "#id",
         remark = "'更新小说项目 id=' + #id"
     )
     public void update(Long id, NovelProjectUpdateFormReq form) {
@@ -194,6 +196,7 @@ public class NovelProjectService {
         eventType = NovelConstants.EVENT_PROJECT_DELETED,
         entityType = "novel_project",
         entityIdSpel = "#id",
+        projectIdSpel = "#id",
         remark = "'软删除小说项目 id=' + #id"
     )
     public void delete(Long id) {
