@@ -90,7 +90,7 @@ public class AuditEventAspect {
         Object[] args = joinPoint.getArgs();
 
         // 1. 构建 SpEL 评估上下文
-        EvaluationContext context = buildContext(paramNames, args);
+        EvaluationContext context = buildContext(paramNames, args, returnValue);
 
         // 2. 提取 entityId（可选）
         Long entityId = parseLongSafely(evaluateSafely(context, auditEvent.entityIdSpel()));
@@ -138,7 +138,7 @@ public class AuditEventAspect {
     /**
      * 构建 SpEL 评估上下文（命名参数 + 位置参数）。
      */
-    private EvaluationContext buildContext(String[] paramNames, Object[] args) {
+    private EvaluationContext buildContext(String[] paramNames, Object[] args, Object returnValue) {
         StandardEvaluationContext context = new StandardEvaluationContext();
         if (paramNames != null) {
             for (int i = 0; i < paramNames.length; i++) {
@@ -150,6 +150,11 @@ public class AuditEventAspect {
         }
         // 特殊变量：当前用户
         context.setVariable("currentUserId", UserContext.getUserId());
+        // 特殊变量：方法返回值（Spring AfterReturning 标准变量名）
+        // 用于 #result SpEL 表达式，例如 create() 返回新 ID 时 #result = newId
+        if (returnValue != null) {
+            context.setVariable("result", returnValue);
+        }
         return context;
     }
 
