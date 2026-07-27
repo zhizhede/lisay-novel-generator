@@ -12,7 +12,7 @@ import java.io.Serializable;
  * <p>Mapper 禁止直接返回 DTO，必须由 Service 做 Entity → DTO 投影。
  */
 @Data
-@Builder(toBuilder = true)
+@Builder
 public class NovelProjectQueryDTO implements Serializable {
 
     /** 模糊匹配：code / title（LIKE '%keyword%'） */
