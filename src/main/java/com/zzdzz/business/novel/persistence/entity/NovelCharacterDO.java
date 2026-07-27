@@ -73,14 +73,18 @@ public class NovelCharacterDO extends BaseAuditEntity {
     private Long deathChapterId;
 
     /**
-     * 角色卡状态（业务状态机）。
+     * 角色卡状态（业务状态机，独立于 NovelProjectDO 的项目状态机）。
      * <ul>
      *   <li>0=草稿（角色设定未填写完整）</li>
-     *   <li>1=已立项（开始用于大纲生成）</li>
+     *   <li>1=激活（角色已建立，可用于大纲/细纲生成）</li>
      *   <li>2=生成中（Skill 在跑）</li>
-     *   <li>3=已校对</li>
-     *   <li>5=生成失败</li>
+     *   <li>3=已校对（人工审阅通过）</li>
+     *   <li>5=生成失败（保留 errorMessage，可重试）</li>
      * </ul>
+     *
+     * <p>说明：业务实体状态机可独立定义（DEV-STANDARDS §1.2）。
+     * 角色没有"已发布"概念（角色作为内容载体，不直接发布），
+     * 故状态机值域与 NovelProjectDO 不同。
      */
     private Short status;
 

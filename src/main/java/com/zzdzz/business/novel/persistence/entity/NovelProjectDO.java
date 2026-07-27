@@ -12,9 +12,10 @@ import lombok.Setter;
  *
  * <p>详见 init-100-novel-tables.sql §① 表定义。
  *
- * <p>状态语义（{@link com.zzdzz.business.novel.common.NovelConstants}）：
+ * <p>状态语义（{@link com.zzdzz.business.novel.common.NovelConstants}，与设计文档 §3.5.10.2 对齐）：
  * <pre>
- *   0=草稿  1=已立项  2=生成中  3=已完成  4=已发布  5=已归档
+ *   0=草稿       1=生成中       2=已生成
+ *   3=已校对     4=已发布       5=生成失败
  * </pre>
  *
  * <p>字段 {@code code} 是 URL slug（业务唯一，全小写英文字母 + 数字 + 短横线）。
@@ -49,14 +50,14 @@ public class NovelProjectDO extends BaseAuditEntity {
     private String description;
 
     /**
-     * 项目状态。
+     * 项目状态（详见 {@link com.zzdzz.business.novel.common.NovelConstants}）：
      * <ul>
      *   <li>0=草稿（可编辑，可删除）</li>
-     *   <li>1=已立项（开始生成大纲）</li>
-     *   <li>2=生成中（有 Skill 在跑）</li>
-     *   <li>3=已完成（所有章节已生成）</li>
-     *   <li>4=已发布（最终态）</li>
-     *   <li>5=已归档</li>
+     *   <li>1=生成中（有 Skill 在跑）</li>
+     *   <li>2=已生成（AI 输出成功，可人工校对）</li>
+     *   <li>3=已校对（人工审阅通过，未发布）</li>
+     *   <li>4=已发布（终态，不可直接编辑）</li>
+     *   <li>5=生成失败（保留 errorMessage，可重试）</li>
      * </ul>
      */
     private Short status;

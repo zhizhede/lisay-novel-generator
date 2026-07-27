@@ -70,6 +70,8 @@ public final class NovelConstants {
     // ============================================================
 
     public static final String EVENT_PROJECT_CREATED = "PROJECT_CREATED";
+    public static final String EVENT_PROJECT_UPDATED = "PROJECT_UPDATED";
+    public static final String EVENT_PROJECT_DELETED = "PROJECT_DELETED";
     public static final String EVENT_WORLDVIEW_GENERATED = "WORLDVIEW_GENERATED";
     public static final String EVENT_CHARACTER_CREATED = "CHARACTER_CREATED";
     public static final String EVENT_OUTLINE_GENERATED = "OUTLINE_GENERATED";
