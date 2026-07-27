@@ -37,6 +37,12 @@ const routes: RouteRecordRaw[] = [
     meta: { title: 'AI Model 管理', icon: 'Cpu' },
   },
   {
+    path: '/admin/novel/projects',
+    name: 'NovelProjectManagement',
+    component: () => import('@/views/NovelProjectManagement.vue'),
+    meta: { title: '小说项目管理', icon: 'Reading' },
+  },
+  {
     path: '/about',
     name: 'About',
     component: () => import('@/views/About.vue'),

@@ -7,6 +7,7 @@ import {
   Cpu,
   InfoFilled,
   SwitchButton,
+  Reading,
 } from '@element-plus/icons-vue'
 import { ElMessageBox, ElMessage } from 'element-plus'
 
@@ -14,11 +15,12 @@ const router = useRouter()
 const route = useRoute()
 
 const menus = [
-  { path: '/users',             title: '用户管理',        icon: User },
-  { path: '/roles',             title: '角色管理',        icon: Lock },
-  { path: '/admin/ai/provider', title: 'AI Provider',   icon: Connection },
-  { path: '/admin/ai/model',    title: 'AI Model',      icon: Cpu },
-  { path: '/about',             title: '关于',            icon: InfoFilled },
+  { path: '/users',                title: '用户管理',          icon: User },
+  { path: '/roles',                title: '角色管理',          icon: Lock },
+  { path: '/admin/ai/provider',    title: 'AI Provider',     icon: Connection },
+  { path: '/admin/ai/model',       title: 'AI Model',        icon: Cpu },
+  { path: '/admin/novel/projects', title: '小说项目管理',     icon: Reading },
+  { path: '/about',                title: '关于',              icon: InfoFilled },
 ]
 
 const adminName = localStorage.getItem('adminName') || '管理员'
