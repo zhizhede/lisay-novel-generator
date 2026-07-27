@@ -23,6 +23,7 @@ export default defineConfig({
   },
   server: {
     port: 5174,  // 管理后台端口（与 client-ui 的 5173 区分）
+    strictPort: true,  // 端口被占时直接报错，不自动飘移到 5175/5176
     open: false,
     // 减少 stdout 输出，避免 IDE 抢焦点
     logLevel: 'silent',
