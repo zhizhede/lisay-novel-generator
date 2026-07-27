@@ -8,6 +8,8 @@ import com.zzdzz.business.novel.persistence.mapper.NovelEventLogMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Map;
 
@@ -43,6 +45,14 @@ public class NovelEventLogService {
      * @param payload       事件详情（可为 null，内部 JSON 序列化）
      * @param remark        备注
      */
+    /**
+     * 记录业务事件（切面调用主入口）。
+     *
+     * <p><b>关键设计</b>：{@code propagation = REQUIRES_NEW} 让 audit log 在独立事务里提交，
+     * 即使调用方事务 rollback，audit log 也已持久化（或独立失败）。
+     * <p>同时避免 audit log INSERT 失败导致调用方事务被 rollback（详见 Day 0 教训）。
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void record(String eventType,
                        String entityType,
                        Long entityId,
