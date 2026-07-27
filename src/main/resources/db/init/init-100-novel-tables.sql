@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS novel_project (
     target_chapter_count INT DEFAULT 0,
     target_word_count   INT DEFAULT 0,
     description         TEXT,
-    status              SMALLINT NOT NULL DEFAULT 0,           -- 0=草稿 1=已立项 2=生成中 3=已完成 4=已发布 5=已归档
+    status              SMALLINT NOT NULL DEFAULT 0,           -- 0=草稿 1=生成中 2=已生成 3=已校对 4=已发布 5=生成失败（业务侧统一，与 NovelConstants 一致）
     create_time         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     update_time         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     created_by          BIGINT,
@@ -520,28 +520,41 @@ CREATE INDEX IF NOT EXISTS idx_novel_chapter_version_chapter_status
 -- ------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS novel_event_log (
     id              BIGINT PRIMARY KEY,
-    project_id      BIGINT NOT NULL,
+    project_id      BIGINT,                                       -- 可空：某些业务事件（如 SYSTEM 级）不绑定具体项目
     event_type      VARCHAR(64) NOT NULL,                        -- PROJECT_CREATED / OUTLINE_GENERATED / CHAPTER_PUBLISHED ...
     entity_type     VARCHAR(64) NOT NULL,                        -- novel_project / novel_chapter / ...
     entity_id       BIGINT,
     actor_user_id   BIGINT,                                      -- 操作人
     actor_user_type VARCHAR(16),                                 -- ADMIN/CLIENT/SYSTEM
-    event_payload   JSONB,                                       -- 事件详情
+    event_payload   TEXT,                                        -- 事件详情 JSON 字符串（V1 阶段全段存，V2 补 JsonbTypeHandler 时升级 JSONB）
     remark          VARCHAR(512),
     create_time     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    update_time     TIMESTAMPTZ NOT NULL DEFAULT NOW(),           -- 业务侧统一规范（继承 BaseAuditEntity 6 字段）
+    created_by      BIGINT,                                      -- 业务侧统一规范
     updated_by      BIGINT,
-    deleted         SMALLINT NOT NULL DEFAULT 0                  -- 业务日志只增不改，但保留删除字段
+    deleted         SMALLINT NOT NULL DEFAULT 0,                 -- 业务日志只增不改，但保留删除字段
+    version         INT NOT NULL DEFAULT 0                       -- 业务侧统一规范（继承 BaseAuditEntity 6 字段：乐观锁）
 );
+-- 幂等补全（旧表已存在但缺字段的，ADD COLUMN IF NOT EXISTS 不会失败）
+ALTER TABLE novel_event_log ADD COLUMN IF NOT EXISTS update_time TIMESTAMPTZ NOT NULL DEFAULT NOW();
+ALTER TABLE novel_event_log ADD COLUMN IF NOT EXISTS created_by BIGINT;
+ALTER TABLE novel_event_log ADD COLUMN IF NOT EXISTS version INT NOT NULL DEFAULT 0;
+-- 幂等改 JSONB → TEXT（V1 阶段不查 event_payload 内部，V2 补 JsonbTypeHandler 时升级）
+DO $$ BEGIN
+    IF (SELECT data_type FROM information_schema.columns WHERE table_name='novel_event_log' AND column_name='event_payload') = 'jsonb' THEN
+        ALTER TABLE novel_event_log ALTER COLUMN event_payload TYPE TEXT USING event_payload::TEXT;
+    END IF;
+END $$;
+-- 删 GIN 索引（GIN 不支持 TEXT）
+DROP INDEX IF EXISTS idx_novel_event_log_payload_gin;
 COMMENT ON TABLE novel_event_log IS '业务事件审计日志（与 ai_audit_log 互补：业务事件 vs AI 调用）';
 COMMENT ON COLUMN novel_event_log.event_type IS 'PROJECT_CREATED / OUTLINE_GENERATED / CHAPTER_PUBLISHED 等';
 COMMENT ON COLUMN novel_event_log.actor_user_type IS 'ADMIN/CLIENT/SYSTEM';
-COMMENT ON COLUMN novel_event_log.event_payload IS '事件详情 JSONB';
+COMMENT ON COLUMN novel_event_log.event_payload IS '事件详情 JSON 字符串（V1 全段存，V2 升级 JSONB）';
 CREATE INDEX IF NOT EXISTS idx_novel_event_log_project_type
     ON novel_event_log (project_id, event_type, create_time DESC);
 CREATE INDEX IF NOT EXISTS idx_novel_event_log_entity
     ON novel_event_log (entity_type, entity_id);
-CREATE INDEX IF NOT EXISTS idx_novel_event_log_payload_gin
-    ON novel_event_log USING GIN (event_payload);
 
 -- ------------------------------------------------------------
 -- §总览：19 张表 + 字段命名规范
