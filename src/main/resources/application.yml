@@ -115,6 +115,14 @@ ai:
       user-agent: "lisay-govel-generator-ai/1.0"
       extra-headers: {}
 
+  # ---- Mock OpenAI 兼容服务器（Day 3 client-ui 测试用，2026-07-29） ----
+  # 监听 9999 端口，实现 OpenAI Chat Completions 协议最小子集。
+  # 让"AI 对话实验室"在无真 API key 时也能走完整 HTTP 调用链路（RemoteLlmClient → 真 HTTP）。
+  # 切到真 provider 时无缝（同一协议）。
+  mock-openai:
+    enabled: true
+    port: 9999
+
   # ---- RAG / 向量存储配置（P3 真正用，P1 保留配置位） ----
   rag:
     enable-cache: true
