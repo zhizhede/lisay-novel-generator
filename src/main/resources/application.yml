@@ -2,6 +2,11 @@ server:
   port: 8080
   servlet:
     context-path: /
+    encoding:        # 显式 UTF-8（Spring Boot 2.x 默认 UTF-8，但 Windows 中文系统 file.encoding=GBK 会覆盖）
+      charset: UTF-8
+      enabled: true
+      force: true
+      default-charset: UTF-8
 
 spring:
   application:

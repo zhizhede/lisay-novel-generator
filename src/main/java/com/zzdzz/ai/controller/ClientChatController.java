@@ -85,18 +85,7 @@ public class ClientChatController {
         }
         messages.add(Message.user(req.getUserInput()));
 
-        LlmChatRequest llmReq = LlmChatRequest.builder()
-                .model(endpoint.getModelCode())
-                .messages(messages)
-                .temperature(req.getTemperature())
-                .maxTokens(req.getMaxTokens())
-                .user(String.valueOf(uid))
-                .build();
-
-        LlmChatResult result = llmClient.chat(llmReq, endpoint);
-        long latency = System.currentTimeMillis() - started;
-
-        // 持久化：若 sessionId 非空，写 user + assistant 消息到 ai_chat_message
+        // 持久化 user 消息（先存，即使 LLM 失败也保留用户输入）
         if (req.getSessionId() != null) {
             try {
                 com.zzdzz.ai.api.form.ChatMessageCreateFormReq userMsgReq =
@@ -105,6 +94,43 @@ public class ClientChatController {
                 userMsgReq.setRole("user");
                 userMsgReq.setContent(req.getUserInput());
                 chatMessageService.append(userMsgReq);
+            } catch (Exception e) {
+                log.warn("[ClientChatController] user 消息持久化失败（已忽略）: {}", e.getMessage());
+            }
+        }
+
+        LlmChatRequest llmReq = LlmChatRequest.builder()
+                .model(endpoint.getModelCode())
+                .messages(messages)
+                .temperature(req.getTemperature())
+                .maxTokens(req.getMaxTokens())
+                .user(String.valueOf(uid))
+                .build();
+
+        LlmChatResult result;
+        try {
+            result = llmClient.chat(llmReq, endpoint);
+        } catch (Exception e) {
+            // LLM 失败也要持久化（让前端能看到失败原因）
+            if (req.getSessionId() != null) {
+                try {
+                    com.zzdzz.ai.api.form.ChatMessageCreateFormReq errMsgReq =
+                            new com.zzdzz.ai.api.form.ChatMessageCreateFormReq();
+                    errMsgReq.setSessionId(req.getSessionId());
+                    errMsgReq.setRole("assistant");
+                    errMsgReq.setContent("[LLM 调用失败: " + e.getMessage() + "]");
+                    chatMessageService.append(errMsgReq);
+                } catch (Exception ee) {
+                    log.warn("[ClientChatController] 错误消息持久化失败: {}", ee.getMessage());
+                }
+            }
+            throw e;  // 重新抛给 Controller 异常处理
+        }
+        long latency = System.currentTimeMillis() - started;
+
+        // 持久化 assistant 消息
+        if (req.getSessionId() != null) {
+            try {
                 chatMessageService.saveAssistant(
                         req.getSessionId(),
                         result.getContent(),
