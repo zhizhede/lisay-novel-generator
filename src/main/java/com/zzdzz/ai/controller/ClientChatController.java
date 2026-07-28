@@ -72,12 +72,9 @@ public class ClientChatController {
         long started = System.currentTimeMillis();
         ProviderEndpoint endpoint = resolveEndpoint(req.getModelId(), uid);
 
-        // 测试用 mock 模型：modelCode 以 "test-" 开头 → 返回固定 mock 响应（避免依赖真 OpenAI key）
-        // 这样"AI 对话实验室"能在没有 api key 的情况下完整跑通流程
-        if (endpoint.getModelCode() != null && endpoint.getModelCode().startsWith("test-")) {
-            return Result.success(buildMockResponse(endpoint.getModelCode(), req.getUserInput(),
-                    System.currentTimeMillis() - started));
-        }
+        // 注意：dev 环境默认 model 指向 MockOpenAiServer（9999 端口），
+        // 真走 LlmClient → RemoteLlmClient → HTTP 调用 → 完整 OpenAI 协议链路，
+        // 不是 controller 硬编码字符串。
 
         List<Message> messages = new ArrayList<>(2);
         if (req.getSystemPrompt() != null && !req.getSystemPrompt().isBlank()) {
@@ -98,7 +95,9 @@ public class ClientChatController {
 
         // 异步写 ai_audit_log（吞异常）
         try {
+            String traceId = java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 16);
             AuditLogDO audit = new AuditLogDO();
+            audit.setTraceId(traceId);
             audit.setUserId(uid);
             audit.setUserType("CLIENT");
             audit.setSkillCode("client.chat");
@@ -137,28 +136,5 @@ public class ClientChatController {
             return modelRouter.resolve(defaultModelCode);
         }
         return modelRouter.resolveById(modelId, userId);
-    }
-
-    /**
-     * Mock 响应（仅 modelCode 以 "test-" 开头时触发）。
-     *
-     * <p>目的：让"AI 对话实验室"在没有真实 API key 时也能完整跑通流程，
-     * 用户可看到消息流、token 统计、延迟统计等真实交互效果。
-     */
-    private ChatInvokeVO buildMockResponse(String modelCode, String userInput, long latency) {
-        String content = "[MOCK " + modelCode + "] 我收到了你的消息：「" + userInput
-                + "」。这是一个 mock 响应，因为当前 model 配的是测试模型。\n\n"
-                + "如需真实 AI 响应，请在 AI Provider 配置页配置 OpenAI 兼容 API 的 baseUrl + apiKey，"
-                + "并把 gpt-4o-mini 的 provider 切换为该真实 provider。";
-        return ChatInvokeVO.builder()
-                .content(content)
-                .usedModel(modelCode)
-                .promptTokens(userInput.length() / 2)  // 粗略估算
-                .completionTokens(content.length() / 2)
-                .totalTokens((userInput.length() + content.length()) / 2)
-                .latencyMs(latency)
-                .responseId("mock-" + System.currentTimeMillis())
-                .finishReason("stop")
-                .build();
     }
 }
