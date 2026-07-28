@@ -61,11 +61,15 @@ public @interface AuditEvent {
     String eventType();
 
     /**
-     * 实体类型（必填）。
+     * 实体类型（必填，强类型 enum）。
      *
-     * <p>值应与表名一致：如 {@code "novel_project"} / {@code "novel_outline"} / {@code "novel_chapter"}。
+     * <p>必须是 {@link EntityType} 枚举值之一，<b>编译期保证</b>不可能写错字。
+     * 例如 {@code EntityType.NOVEL_PROJECT} 对应表 {@code novel_project}。
+     *
+     * <p>Day 2 设计层面修复：之前用 {@code String "novel_project"}，可任意拼错；
+     * 改为 enum 后，{@code @AuditEvent(entityType = "novel_prjoect")} 会编译失败。
      */
-    String entityType();
+    EntityType entityType();
 
     /**
      * 实体 ID 的 SpEL 表达式（可选）。

@@ -8,6 +8,7 @@ import com.zzdzz.business.novel.api.form.NovelProjectUpdateFormReq;
 import com.zzdzz.business.novel.api.vo.NovelProjectDetailVO;
 import com.zzdzz.business.novel.api.vo.NovelProjectListVO;
 import com.zzdzz.business.novel.audit.AuditEvent;
+import com.zzdzz.business.novel.audit.EntityType;
 import com.zzdzz.business.novel.common.NovelConstants;
 import com.zzdzz.business.novel.persistence.entity.NovelProjectDO;
 import com.zzdzz.business.novel.persistence.mapper.NovelProjectMapper;
@@ -116,7 +117,7 @@ public class NovelProjectService {
     @Transactional
     @AuditEvent(
         eventType = NovelConstants.EVENT_PROJECT_CREATED,
-        entityType = "novel_project",
+        entityType = EntityType.NOVEL_PROJECT,
         entityIdSpel = "#result",
         projectIdSpel = "#result",
         remark = "'创建小说项目: ' + #form.title"
@@ -153,7 +154,7 @@ public class NovelProjectService {
     @Transactional
     @AuditEvent(
         eventType = NovelConstants.EVENT_PROJECT_UPDATED,
-        entityType = "novel_project",
+        entityType = EntityType.NOVEL_PROJECT,
         entityIdSpel = "#id",
         projectIdSpel = "#id",
         remark = "'更新小说项目 id=' + #id"
@@ -194,7 +195,7 @@ public class NovelProjectService {
     @Transactional
     @AuditEvent(
         eventType = NovelConstants.EVENT_PROJECT_DELETED,
-        entityType = "novel_project",
+        entityType = EntityType.NOVEL_PROJECT,
         entityIdSpel = "#id",
         projectIdSpel = "#id",
         remark = "'软删除小说项目 id=' + #id"

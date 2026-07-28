@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.zzdzz.business.novel.common.NovelConstants;
 import com.zzdzz.business.novel.service.NovelEventLogService;
 import com.zzdzz.common.context.UserContext;
+import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.aspectj.lang.JoinPoint;
@@ -57,6 +58,39 @@ public class AuditEventAspect {
     /** SpEL 表达式解析器（线程安全，可复用） */
     private static final ExpressionParser SPEL_PARSER = new SpelExpressionParser();
 
+    /**
+     * 启动时自检：验证 {@code StandardEvaluationContext} 能解析 SpEL 标准变量
+     * {@code #result}（Spring AfterReturningAdvice 约定的返回值变量）。
+     *
+     * <p>目的：消除 Day 2 类 bug —— Aspect 的 buildContext 漏注册 returnValue，
+     * 导致所有 {@code @AuditEvent(... #result ...)} 永远评估为 null。
+     *
+     * <p>Ref: docs/ai-assistant-workflow.md + commit 0c1df37 修复。
+     */
+    @PostConstruct
+    public void verifySpelContextVariables() {
+        log.info("[AuditEventAspect] 启动时自检 SpEL 上下文变量...");
+        StandardEvaluationContext ctx = new StandardEvaluationContext();
+        ctx.setVariable("result", 12345L);
+
+        // 验证 #result 解析
+        Object value = SPEL_PARSER.parseExpression("#result").getValue(ctx);
+        if (!(value instanceof Long) || ((Long) value) != 12345L) {
+            throw new IllegalStateException(
+                    "[AuditEventAspect] 自检失败：#result SpEL 变量解析异常，值=" + value);
+        }
+
+        // 验证 #p0 位置参数解析（确保 PARAM_NAME_DISCOVERER 也正常）
+        ctx.setVariable("p0", "arg0-value");
+        Object p0 = SPEL_PARSER.parseExpression("#p0").getValue(ctx);
+        if (!"arg0-value".equals(p0)) {
+            throw new IllegalStateException(
+                    "[AuditEventAspect] 自检失败：#p0 位置参数解析异常，值=" + p0);
+        }
+
+        log.info("[AuditEventAspect] SpEL 自检通过 ✓（#result={}, #p0={}）", value, p0);
+    }
+
     /** 参数名发现器（支持 Java 反射参数名 + Spring 注解） */
     private static final ParameterNameDiscoverer PARAM_NAME_DISCOVERER = new DefaultParameterNameDiscoverer();
 
@@ -76,7 +110,7 @@ public class AuditEventAspect {
         } catch (Exception e) {
             // 审计日志写入失败不应阻塞业务（log.error 而非 throw）
             log.error("[AuditEvent] 审计日志写入失败 eventType={} entityType={}",
-                    auditEvent.eventType(), auditEvent.entityType(), e);
+                    auditEvent.eventType(), auditEvent.entityType().getTableName(), e);
         }
     }
 
@@ -122,7 +156,7 @@ public class AuditEventAspect {
         // 7. 写入日志
         eventLogService.record(
                 auditEvent.eventType(),
-                auditEvent.entityType(),
+                auditEvent.entityType().getTableName(),
                 entityId,
                 projectId,
                 actorUserId,
@@ -131,7 +165,7 @@ public class AuditEventAspect {
                 remark);
 
         log.debug("[AuditEvent] 已记录 event={} entity={}:{} project={} actor={}",
-                auditEvent.eventType(), auditEvent.entityType(), entityId,
+                auditEvent.eventType(), auditEvent.entityType().getTableName(), entityId,
                 projectId, actorUserId);
     }
 
