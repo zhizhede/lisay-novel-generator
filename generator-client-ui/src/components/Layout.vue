@@ -7,6 +7,7 @@ import {
   Tools,
   InfoFilled,
   ArrowDown,
+  ChatDotRound,
 } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/stores/user'
@@ -16,6 +17,7 @@ const userStore = useUserStore()
 
 const menus = [
   { path: '/', title: '首页', icon: House },
+  { path: '/ai-chat-lab', title: 'AI 对话实验室', icon: ChatDotRound },
   { path: '/generate', title: '小说生成', icon: EditPen },
   { path: '/my-ai-config', title: '我的 AI 配置', icon: Tools },
   { path: '/about', title: '关于', icon: InfoFilled },

@@ -44,6 +44,12 @@ const routes: RouteRecordRaw[] = [
     meta: { title: '小说生成', icon: 'EditPen', requiresAuth: true },
   },
   {
+    path: '/ai-chat-lab',
+    name: 'AiChatLab',
+    component: () => import('@/views/AiChatLab.vue'),
+    meta: { title: 'AI 对话实验室', icon: 'ChatDotRound', requiresAuth: true },
+  },
+  {
     path: '/my-ai-config',
     name: 'MyAiConfig',
     component: () => import('@/views/MyAiConfig.vue'),
