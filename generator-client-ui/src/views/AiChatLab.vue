@@ -1,33 +1,37 @@
 <script setup lang="ts">
 /**
- * AI 对话实验室（仿照豆包对话框，P3-now 2026-07-29）。
+ * AI 对话实验室（仿照豆包对话框，P3 Day 3 client-ui，2026-07-29）。
  *
  * <h3>布局（仿照豆包）</h3>
  * <ul>
  *   <li>顶部：当前对话标题 + 模型选择器 + 清空按钮</li>
- *   <li>左侧：对话历史列表（localStorage 持久化）</li>
+ *   <li>左侧：对话历史列表（服务端持久化，多设备同步）</li>
  *   <li>中间：消息气泡流（用户右对齐 / AI 左对齐）</li>
  *   <li>底部：textarea 输入框 + 发送按钮</li>
  * </ul>
  *
- * <h3>设计原则</h3>
+ * <h3>Day 3 升级：服务端持久化</h3>
  * <ul>
- *   <li>对话历史存 localStorage（key: {@code ai_chat_lab_history}）</li>
- *   <li>消息流用 ref 数组，自动滚动到底部</li>
- *   <li>失败/成功都显示（不阻塞 UI）</li>
- *   <li>模型列表从 {@code /api/client/ai/model} 拉取</li>
+ *   <li>对话历史存 DB（ai_chat_session / ai_chat_message），不再依赖 localStorage</li>
+ *   <li>多设备同步：换浏览器 / 换设备历史不丢</li>
+ *   <li>每次 chat invoke 传 sessionId → 后端自动 append user + assistant 消息</li>
+ *   <li>首次消息时自动调 createSession 创建会话（无需前端手动）</li>
  * </ul>
  */
 import { ref, computed, onMounted, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Delete, ChatLineSquare, Promotion } from '@element-plus/icons-vue'
 import { listModels, chatInvoke, type AiModelVO, type ChatInvokeVO } from '@/api/ai'
+import {
+  listSessions, listMessages, deleteSession,
+  type ChatSessionListItemVO, type ChatMessageVO,
+} from '@/api/chatSession'
 
-// ============ 类型 ============
+// ============ 类型（前端展示用） ============
 
 interface ChatMessage {
   id: string
-  role: 'user' | 'assistant' | 'system'
+  role: 'user' | 'assistant' | 'system' | 'tool'
   content: string
   timestamp: number
   usedModel?: string
@@ -37,11 +41,12 @@ interface ChatMessage {
 }
 
 interface ChatSession {
-  id: string
+  id: number            // 服务端 session id（持久化）
   title: string
+  modelCode: string
   messages: ChatMessage[]
-  createdAt: number
-  updatedAt: number
+  messageCount: number  // 服务端统计
+  lastMessageAt: number
 }
 
 // ============ 状态 ============
@@ -49,13 +54,11 @@ interface ChatSession {
 const models = ref<AiModelVO[]>([])
 const selectedModelId = ref<number | null>(null)
 const sessions = ref<ChatSession[]>([])
-const currentSessionId = ref<string>('')
+const currentSessionId = ref<number | null>(null)
 const systemPrompt = ref<string>('')
 const input = ref<string>('')
 const sending = ref<boolean>(false)
 const messageListRef = ref<HTMLElement | null>(null)
-
-const HISTORY_KEY = 'ai_chat_lab_history'
 
 // ============ 计算属性 ============
 
@@ -65,66 +68,93 @@ const currentSession = computed(() =>
 
 const canSend = computed(() => !sending.value && input.value.trim().length > 0)
 
-// ============ 持久化 ============
-
-function loadHistory(): void {
-  try {
-    const raw = localStorage.getItem(HISTORY_KEY)
-    if (raw) {
-      sessions.value = JSON.parse(raw)
-    }
-  } catch (e) {
-    console.warn('[AiChatLab] 加载历史失败:', e)
-  }
-  if (sessions.value.length === 0) {
-    createSession()
-  } else {
-    currentSessionId.value = sessions.value[0].id
-  }
-}
-
-function saveHistory(): void {
-  try {
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(sessions.value))
-  } catch (e) {
-    console.warn('[AiChatLab] 保存历史失败:', e)
-  }
-}
-
 // ============ 会话管理 ============
 
-function createSession(): void {
-  const s: ChatSession = {
-    id: 'sess-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8),
-    title: '新对话',
+async function loadSessionList(): Promise<void> {
+  try {
+    const list = await listSessions()
+    sessions.value = list.map(toClientSession)
+    if (sessions.value.length === 0) {
+      await createNewSession()
+    } else {
+      await switchSession(sessions.value[0].id)
+    }
+  } catch (e: any) {
+    ElMessage.error('加载会话列表失败：' + (e?.message || '未知错误'))
+  }
+}
+
+function toClientSession(s: ChatSessionListItemVO): ChatSession {
+  return {
+    id: s.id,
+    title: s.title,
+    modelCode: s.modelCode,
     messages: [],
-    createdAt: Date.now(),
-    updatedAt: Date.now(),
+    messageCount: s.messageCount,
+    lastMessageAt: new Date(s.lastMessageAt).getTime(),
   }
-  sessions.value.unshift(s)
-  currentSessionId.value = s.id
-  saveHistory()
 }
 
-function switchSession(id: string): void {
+async function createNewSession(): Promise<void> {
+  const modelCode = selectedModelId.value
+    ? (models.value.find((m) => m.id === selectedModelId.value)?.modelCode ?? 'mock-gpt')
+    : 'mock-gpt'
+  try {
+    const { createSession } = await import('@/api/chatSession')
+    const s = await createSession(modelCode)
+    const cs = toClientSession(s)
+    sessions.value.unshift(cs)
+    currentSessionId.value = cs.id
+  } catch (e: any) {
+    ElMessage.error('创建会话失败：' + (e?.message || '未知错误'))
+  }
+}
+
+async function switchSession(id: number): Promise<void> {
   currentSessionId.value = id
+  const s = sessions.value.find((x) => x.id === id)
+  if (!s) return
+  try {
+    const msgs = await listMessages(id)
+    s.messages = msgs.map(toClientMessage)
+    await nextTick()
+    scrollToBottom()
+  } catch (e: any) {
+    ElMessage.error('加载消息失败：' + (e?.message || '未知错误'))
+  }
 }
 
-function deleteSession(id: string): void {
-  sessions.value = sessions.value.filter((s) => s.id !== id)
-  if (currentSessionId.value === id) {
-    if (sessions.value.length === 0) createSession()
-    else currentSessionId.value = sessions.value[0].id
+function toClientMessage(m: ChatMessageVO): ChatMessage {
+  return {
+    id: 'msg-' + m.id,
+    role: m.role as ChatMessage['role'],
+    content: m.content,
+    timestamp: new Date(m.createTime).getTime(),
+    usedModel: m.usedModel,
+    tokens: { prompt: m.totalTokens ?? 0, completion: 0, total: m.totalTokens ?? 0 },
+    latencyMs: m.latencyMs,
+    error: m.errorMessage,
   }
-  saveHistory()
+}
+
+async function deleteSessionAndSwitch(id: number): Promise<void> {
+  try {
+    await deleteSession(id)
+    sessions.value = sessions.value.filter((s) => s.id !== id)
+    if (currentSessionId.value === id) {
+      if (sessions.value.length === 0) await createNewSession()
+      else await switchSession(sessions.value[0].id)
+    }
+  } catch (e: any) {
+    ElMessage.error('删除会话失败：' + (e?.message || '未知错误'))
+  }
 }
 
 function clearCurrentMessages(): void {
+  ElMessage.info('清空消息 = 软删除会话后新建（避免历史污染）')
   if (!currentSession.value) return
   if (currentSession.value.messages.length === 0) return
-  if (!window.confirm('确定要清空当前对话的所有消息吗？')) return
-  currentSession.value.messages = []
-  saveHistory()
+  deleteSessionAndSwitch(currentSession.value.id)
 }
 
 // ============ 模型加载 ============
@@ -132,7 +162,6 @@ function clearCurrentMessages(): void {
 async function loadModels(): Promise<void> {
   try {
     models.value = await listModels()
-    // 默认选中 isDefault=1 的 CHAT model
     const def = models.value.find((m) => m.isDefault && m.modelType === 'CHAT')
     if (def) selectedModelId.value = def.id
     else if (models.value.length > 0) selectedModelId.value = models.value[0].id
@@ -149,31 +178,28 @@ async function sendMessage(): Promise<void> {
   const userContent = input.value.trim()
   input.value = ''
 
-  // 1. 追加 user 消息
+  // 1. 追加 user 消息（本地立即展示）
   const userMsg: ChatMessage = {
-    id: 'msg-' + Date.now(),
+    id: 'msg-local-' + Date.now(),
     role: 'user',
     content: userContent,
     timestamp: Date.now(),
   }
   currentSession.value.messages.push(userMsg)
 
-  // 首次消息时自动取标题（取用户消息前 20 字符）
-  if (currentSession.value.messages.filter((m) => m.role === 'user').length === 1) {
-    currentSession.value.title = userContent.slice(0, 20) || '新对话'
-  }
-
-  // 2. 调接口
   sending.value = true
   try {
+    // 2. 调 chat invoke（传 sessionId → 后端持久化 user + assistant）
     const vo: ChatInvokeVO = await chatInvoke({
       modelId: selectedModelId.value ?? undefined,
       systemPrompt: systemPrompt.value.trim() || undefined,
       userInput: userContent,
+      sessionId: currentSession.value.id,  // 关键：传 sessionId 触发持久化
     })
 
+    // 3. 追加 AI 消息
     const aiMsg: ChatMessage = {
-      id: 'msg-' + Date.now() + '-ai',
+      id: 'msg-local-' + Date.now() + '-ai',
       role: 'assistant',
       content: vo.content,
       timestamp: Date.now(),
@@ -186,11 +212,16 @@ async function sendMessage(): Promise<void> {
       latencyMs: vo.latencyMs,
     }
     currentSession.value.messages.push(aiMsg)
-    currentSession.value.updatedAt = Date.now()
-    saveHistory()
+    currentSession.value.messageCount += 2
+
+    // 首次消息时自动取标题（取用户消息前 20 字符）
+    const userCount = currentSession.value.messages.filter((m) => m.role === 'user').length
+    if (userCount === 1 && currentSession.value.title === '新对话') {
+      currentSession.value.title = userContent.slice(0, 20)
+    }
   } catch (e: any) {
     const aiMsg: ChatMessage = {
-      id: 'msg-' + Date.now() + '-err',
+      id: 'msg-local-' + Date.now() + '-err',
       role: 'assistant',
       content: '（调用失败）',
       timestamp: Date.now(),
@@ -220,9 +251,9 @@ function formatTime(ts: number): string {
 
 // ============ 生命周期 ============
 
-onMounted(() => {
-  loadHistory()
-  loadModels()
+onMounted(async () => {
+  await loadModels()
+  await loadSessionList()
 })
 </script>
 
@@ -232,7 +263,7 @@ onMounted(() => {
     <aside class="history-panel">
       <div class="history-header">
         <span class="title">对话历史</span>
-        <el-button text type="primary" :icon="ChatLineSquare" @click="createSession">
+        <el-button text type="primary" :icon="ChatLineSquare" @click="createNewSession">
           新对话
         </el-button>
       </div>
@@ -248,7 +279,7 @@ onMounted(() => {
             text
             class="del-btn"
             :icon="Delete"
-            @click.stop="deleteSession(s.id)"
+            @click.stop="deleteSessionAndSwitch(s.id)"
           />
         </li>
       </ul>
@@ -256,7 +287,6 @@ onMounted(() => {
 
     <!-- 主区 -->
     <main class="chat-main">
-      <!-- 顶部 -->
       <div class="chat-header">
         <span class="current-title">{{ currentSession?.title || '新对话' }}</span>
         <div class="header-actions">
@@ -277,7 +307,6 @@ onMounted(() => {
         </div>
       </div>
 
-      <!-- 系统提示词（折叠） -->
       <el-collapse class="system-collapse">
         <el-collapse-item title="系统提示词（可选）" name="system">
           <el-input
@@ -289,11 +318,10 @@ onMounted(() => {
         </el-collapse-item>
       </el-collapse>
 
-      <!-- 消息流 -->
       <div ref="messageListRef" class="message-list">
         <div v-if="!currentSession || currentSession.messages.length === 0" class="empty-tip">
           <p>👋 开始你的 AI 对话测试</p>
-          <p class="hint">输入消息，点击"发送"即可与 AI 模型对话</p>
+          <p class="hint">输入消息，Enter 发送 / Shift+Enter 换行</p>
         </div>
         <div
           v-for="m in currentSession?.messages || []"
@@ -309,14 +337,13 @@ onMounted(() => {
             </div>
             <div class="msg-content">{{ m.content }}</div>
             <div v-if="m.error" class="msg-error">⚠️ {{ m.error }}</div>
-            <div v-else-if="m.tokens" class="msg-stats">
+            <div v-else-if="m.tokens && m.tokens.total > 0" class="msg-stats">
               {{ m.usedModel }} · {{ m.tokens.total }} tokens · {{ m.latencyMs }}ms
             </div>
           </div>
         </div>
       </div>
 
-      <!-- 输入区 -->
       <div class="input-area">
         <el-input
           v-model="input"
@@ -349,8 +376,6 @@ onMounted(() => {
   overflow: hidden;
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
 }
-
-/* 左侧 */
 .history-panel {
   width: 240px;
   background: #fafafa;
@@ -404,8 +429,6 @@ onMounted(() => {
 .history-list li:hover .del-btn {
   visibility: visible;
 }
-
-/* 主区 */
 .chat-main {
   flex: 1;
   display: flex;
@@ -432,7 +455,6 @@ onMounted(() => {
 .model-select {
   width: 220px;
 }
-
 .system-collapse {
   border-bottom: 1px solid #ebeef5;
 }
@@ -441,8 +463,6 @@ onMounted(() => {
   font-size: 13px;
   color: #909399;
 }
-
-/* 消息流 */
 .message-list {
   flex: 1;
   overflow-y: auto;
@@ -510,8 +530,6 @@ onMounted(() => {
 .msg-user .msg-stats {
   color: rgba(255, 255, 255, 0.85);
 }
-
-/* 输入区 */
 .input-area {
   display: flex;
   gap: 8px;
