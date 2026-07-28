@@ -10,6 +10,7 @@ import com.zzdzz.ai.llm.model.Message;
 import com.zzdzz.ai.llm.router.ModelRouter;
 import com.zzdzz.ai.persistence.entity.AuditLogDO;
 import com.zzdzz.ai.service.AuditLogService;
+import com.zzdzz.ai.service.ChatMessageService;
 import com.zzdzz.common.annotation.RequiresPermission;
 import com.zzdzz.common.context.UserContext;
 import com.zzdzz.common.exception.BizException;
@@ -49,6 +50,7 @@ public class ClientChatController {
     private final ModelRouter modelRouter;
     private final LlmClient llmClient;
     private final AuditLogService auditLogService;
+    private final ChatMessageService chatMessageService;
 
     /**
      * 通用对话调用。
@@ -58,6 +60,7 @@ public class ClientChatController {
      *   <li>解析 modelId：null → 默认 CHAT Model；非空 → {@link ModelRouter#resolveById}</li>
      *   <li>构造 LlmChatRequest（system + user messages）</li>
      *   <li>调 {@link LlmClient#chat}</li>
+     *   <li>若 {@code sessionId} 非空 → 持久化 user + assistant 消息到 ai_chat_message</li>
      *   <li>异步写 ai_audit_log（异常吞，不阻塞主调用）</li>
      * </ol>
      */
@@ -92,6 +95,29 @@ public class ClientChatController {
 
         LlmChatResult result = llmClient.chat(llmReq, endpoint);
         long latency = System.currentTimeMillis() - started;
+
+        // 持久化：若 sessionId 非空，写 user + assistant 消息到 ai_chat_message
+        if (req.getSessionId() != null) {
+            try {
+                com.zzdzz.ai.api.form.ChatMessageCreateFormReq userMsgReq =
+                        new com.zzdzz.ai.api.form.ChatMessageCreateFormReq();
+                userMsgReq.setSessionId(req.getSessionId());
+                userMsgReq.setRole("user");
+                userMsgReq.setContent(req.getUserInput());
+                chatMessageService.append(userMsgReq);
+                chatMessageService.saveAssistant(
+                        req.getSessionId(),
+                        result.getContent(),
+                        result.getModel(),
+                        result.getPromptTokens(),
+                        result.getCompletionTokens(),
+                        result.totalTokens(),
+                        (int) Math.min(latency, Integer.MAX_VALUE),
+                        result.getFinishReason());
+            } catch (Exception e) {
+                log.warn("[ClientChatController] 消息持久化失败（已忽略）: {}", e.getMessage());
+            }
+        }
 
         // 异步写 ai_audit_log（吞异常）
         try {

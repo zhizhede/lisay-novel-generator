@@ -42,4 +42,8 @@ public class ChatInvokeFormReq implements Serializable {
 
     /** 最大生成 token 数；null → 用 Model 默认。 */
     Integer maxTokens;
+
+    /** 关联的 ChatSession ID（null → 不持久化，只做单次调用）。 */
+    @Positive(message = "sessionId 必须为正数")
+    Long sessionId;
 }
