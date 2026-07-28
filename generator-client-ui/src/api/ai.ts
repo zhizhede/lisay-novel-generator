@@ -34,6 +34,8 @@ export interface ChatInvokeForm {
   userInput: string
   temperature?: number
   maxTokens?: number
+  /** 关联的 ChatSession ID（string，避免 JS Number 精度丢失）；null → 不持久化 */
+  sessionId?: string
 }
 
 export interface ChatInvokeVO {

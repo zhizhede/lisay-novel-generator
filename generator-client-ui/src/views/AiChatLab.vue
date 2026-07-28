@@ -41,7 +41,7 @@ interface ChatMessage {
 }
 
 interface ChatSession {
-  id: number            // 服务端 session id（持久化）
+  id: string            // 服务端 session id（string，避免 JS Number 精度丢失）
   title: string
   modelCode: string
   messages: ChatMessage[]
@@ -54,7 +54,7 @@ interface ChatSession {
 const models = ref<AiModelVO[]>([])
 const selectedModelId = ref<number | null>(null)
 const sessions = ref<ChatSession[]>([])
-const currentSessionId = ref<number | null>(null)
+const currentSessionId = ref<string | null>(null)
 const systemPrompt = ref<string>('')
 const input = ref<string>('')
 const sending = ref<boolean>(false)
@@ -110,7 +110,7 @@ async function createNewSession(): Promise<void> {
   }
 }
 
-async function switchSession(id: number): Promise<void> {
+async function switchSession(id: string): Promise<void> {
   currentSessionId.value = id
   const s = sessions.value.find((x) => x.id === id)
   if (!s) return
@@ -137,7 +137,7 @@ function toClientMessage(m: ChatMessageVO): ChatMessage {
   }
 }
 
-async function deleteSessionAndSwitch(id: number): Promise<void> {
+async function deleteSessionAndSwitch(id: string): Promise<void> {
   try {
     await deleteSession(id)
     sessions.value = sessions.value.filter((s) => s.id !== id)
