@@ -111,12 +111,19 @@ public class ClientChatController {
 
         // 持久化 user 消息（先存，即使 LLM 失败也保留用户输入）
         if (req.getSessionId() != null) {
+            com.zzdzz.ai.persistence.entity.ChatMessageDO userMsg;
             try {
-                com.zzdzz.ai.persistence.entity.ChatMessageDO userMsg =
-                        chatMessageService.appendInternal(req.getSessionId(), "user", req.getUserInput());
-                chatHistoryCacheService.onMessageAppended(req.getSessionId(), userMsg);
+                userMsg = chatMessageService.appendInternal(req.getSessionId(), "user", req.getUserInput());
+            } catch (BizException be) {
+                // session 归属校验失败（越权访问）必须抛给客户端，不能吞
+                throw be;
             } catch (Exception e) {
+                // 其他非业务异常（DB 抖动等）才允许吞并走无持久化路径
                 log.warn("[ClientChatController] user 消息持久化失败（已忽略）: {}", e.getMessage());
+                userMsg = null;
+            }
+            if (userMsg != null) {
+                chatHistoryCacheService.onMessageAppended(uid, req.getSessionId(), userMsg);
             }
         }
 
@@ -138,7 +145,10 @@ public class ClientChatController {
                     com.zzdzz.ai.persistence.entity.ChatMessageDO errMsg =
                             chatMessageService.appendInternal(req.getSessionId(), "assistant",
                                     "[LLM 调用失败: " + e.getMessage() + "]");
-                    chatHistoryCacheService.onMessageAppended(req.getSessionId(), errMsg);
+                    chatHistoryCacheService.onMessageAppended(uid, req.getSessionId(), errMsg);
+                } catch (BizException be) {
+                    // 越权写入失败：让前端看到真实失败原因，不吞
+                    throw be;
                 } catch (Exception ee) {
                     log.warn("[ClientChatController] 错误消息持久化失败: {}", ee.getMessage());
                 }
@@ -149,8 +159,9 @@ public class ClientChatController {
 
         // 持久化 assistant 消息
         if (req.getSessionId() != null) {
+            com.zzdzz.ai.persistence.entity.ChatMessageDO asstMsg;
             try {
-                com.zzdzz.ai.persistence.entity.ChatMessageDO asstMsg = chatMessageService.saveAssistant(
+                asstMsg = chatMessageService.saveAssistant(
                         req.getSessionId(),
                         result.getContent(),
                         result.getModel(),
@@ -159,9 +170,15 @@ public class ClientChatController {
                         result.totalTokens(),
                         (int) Math.min(latency, Integer.MAX_VALUE),
                         result.getFinishReason());
-                chatHistoryCacheService.onMessageAppended(req.getSessionId(), asstMsg);
+            } catch (BizException be) {
+                // 越权写入失败：必须抛给客户端，不能吞（否则 user2 拿 user1 sessionId 会拿到 200）
+                throw be;
             } catch (Exception e) {
                 log.warn("[ClientChatController] 消息持久化失败（已忽略）: {}", e.getMessage());
+                asstMsg = null;
+            }
+            if (asstMsg != null) {
+                chatHistoryCacheService.onMessageAppended(uid, req.getSessionId(), asstMsg);
             }
         }
 
