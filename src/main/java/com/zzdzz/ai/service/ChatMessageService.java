@@ -58,9 +58,32 @@ public class ChatMessageService {
         return toVO(m);
     }
 
-    /** 内部使用：保存 assistant 响应（含 tokens 等元数据）。 */
+    /**
+     * 内部使用：保存用户消息（不需要 form req 包装，供 {@code ClientChatController.invoke} 直接调）。
+     * 返回 {@link ChatMessageDO}（含自增 id）供 cache write-through 使用。
+     */
     @Transactional
-    public ChatMessageVO saveAssistant(Long sessionId, String content,
+    public ChatMessageDO appendInternal(Long sessionId, String role, String content) {
+        Long uid = requireUserId();
+        ChatSessionDO s = sessionMapper.selectById(sessionId);
+        if (s == null || !s.getUserId().equals(uid)) {
+            throw new BizException(ResultCode.DATA_NOT_FOUND);
+        }
+        ChatMessageDO m = new ChatMessageDO();
+        m.setSessionId(sessionId);
+        m.setRole(role);
+        m.setContent(content);
+        messageMapper.insert(m);
+        chatSessionService.bumpLastMessage(sessionId, "user".equals(role) ? content : null);
+        return m;
+    }
+
+    /**
+     * 内部使用：保存 assistant 响应（含 tokens 等元数据）。
+     * 返回 {@link ChatMessageDO}（含自增 id）供 cache write-through 使用。
+     */
+    @Transactional
+    public ChatMessageDO saveAssistant(Long sessionId, String content,
                                           String usedModel, Integer promptTokens,
                                           Integer completionTokens, Integer totalTokens,
                                           Integer latencyMs, String finishReason) {
@@ -82,7 +105,7 @@ public class ChatMessageService {
         messageMapper.insert(m);
 
         chatSessionService.bumpLastMessage(sessionId, null);
-        return toVO(m);
+        return m;
     }
 
     public List<ChatMessageVO> list(Long sessionId) {

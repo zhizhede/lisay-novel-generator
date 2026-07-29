@@ -2,6 +2,7 @@ package com.zzdzz.ai.controller;
 
 import com.zzdzz.ai.api.form.ChatInvokeFormReq;
 import com.zzdzz.ai.api.vo.ChatInvokeVO;
+import com.zzdzz.ai.cache.ChatHistoryCacheService;
 import com.zzdzz.ai.llm.client.LlmClient;
 import com.zzdzz.ai.llm.client.ProviderEndpoint;
 import com.zzdzz.ai.llm.model.LlmChatRequest;
@@ -51,6 +52,7 @@ public class ClientChatController {
     private final LlmClient llmClient;
     private final AuditLogService auditLogService;
     private final ChatMessageService chatMessageService;
+    private final ChatHistoryCacheService chatHistoryCacheService;
 
     /**
      * 通用对话调用。
@@ -88,7 +90,7 @@ public class ClientChatController {
         if (req.getSessionId() != null) {
             try {
                 List<com.zzdzz.ai.persistence.entity.ChatMessageDO> history =
-                        chatMessageService.listRecentMessages(req.getSessionId(), uid, 20);
+                        chatHistoryCacheService.getRecentMessages(req.getSessionId(), uid, 20);
                 for (com.zzdzz.ai.persistence.entity.ChatMessageDO m : history) {
                     if ("user".equals(m.getRole())) {
                         messages.add(Message.user(m.getContent()));
@@ -110,12 +112,9 @@ public class ClientChatController {
         // 持久化 user 消息（先存，即使 LLM 失败也保留用户输入）
         if (req.getSessionId() != null) {
             try {
-                com.zzdzz.ai.api.form.ChatMessageCreateFormReq userMsgReq =
-                        new com.zzdzz.ai.api.form.ChatMessageCreateFormReq();
-                userMsgReq.setSessionId(req.getSessionId());
-                userMsgReq.setRole("user");
-                userMsgReq.setContent(req.getUserInput());
-                chatMessageService.append(userMsgReq);
+                com.zzdzz.ai.persistence.entity.ChatMessageDO userMsg =
+                        chatMessageService.appendInternal(req.getSessionId(), "user", req.getUserInput());
+                chatHistoryCacheService.onMessageAppended(req.getSessionId(), userMsg);
             } catch (Exception e) {
                 log.warn("[ClientChatController] user 消息持久化失败（已忽略）: {}", e.getMessage());
             }
@@ -136,12 +135,10 @@ public class ClientChatController {
             // LLM 失败也要持久化（让前端能看到失败原因）
             if (req.getSessionId() != null) {
                 try {
-                    com.zzdzz.ai.api.form.ChatMessageCreateFormReq errMsgReq =
-                            new com.zzdzz.ai.api.form.ChatMessageCreateFormReq();
-                    errMsgReq.setSessionId(req.getSessionId());
-                    errMsgReq.setRole("assistant");
-                    errMsgReq.setContent("[LLM 调用失败: " + e.getMessage() + "]");
-                    chatMessageService.append(errMsgReq);
+                    com.zzdzz.ai.persistence.entity.ChatMessageDO errMsg =
+                            chatMessageService.appendInternal(req.getSessionId(), "assistant",
+                                    "[LLM 调用失败: " + e.getMessage() + "]");
+                    chatHistoryCacheService.onMessageAppended(req.getSessionId(), errMsg);
                 } catch (Exception ee) {
                     log.warn("[ClientChatController] 错误消息持久化失败: {}", ee.getMessage());
                 }
@@ -153,7 +150,7 @@ public class ClientChatController {
         // 持久化 assistant 消息
         if (req.getSessionId() != null) {
             try {
-                chatMessageService.saveAssistant(
+                com.zzdzz.ai.persistence.entity.ChatMessageDO asstMsg = chatMessageService.saveAssistant(
                         req.getSessionId(),
                         result.getContent(),
                         result.getModel(),
@@ -162,6 +159,7 @@ public class ClientChatController {
                         result.totalTokens(),
                         (int) Math.min(latency, Integer.MAX_VALUE),
                         result.getFinishReason());
+                chatHistoryCacheService.onMessageAppended(req.getSessionId(), asstMsg);
             } catch (Exception e) {
                 log.warn("[ClientChatController] 消息持久化失败（已忽略）: {}", e.getMessage());
             }
