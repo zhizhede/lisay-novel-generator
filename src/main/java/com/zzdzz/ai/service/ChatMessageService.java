@@ -97,6 +97,33 @@ public class ChatMessageService {
         return messageMapper.selectList(w).stream().map(this::toVO).collect(Collectors.toList());
     }
 
+    /**
+     * 取最近 N 条历史消息（按时间升序）。仅 role in (user, assistant)。
+     *
+     * <p>供 {@code ClientChatController.invoke} 拼装 LLM 多轮上下文使用。
+     * 不抛 BizException（调用方决定如何降级——无上下文模式单轮调用）。
+     *
+     * @param sessionId session id
+     * @param uid 当前用户 id（用于权限校验，无权则返回空列表）
+     * @param limit 取最近多少条
+     * @return 历史消息列表（升序：旧 → 新）
+     */
+    public List<com.zzdzz.ai.persistence.entity.ChatMessageDO> listRecentMessages(Long sessionId, Long uid, int limit) {
+        if (sessionId == null || uid == null) return java.util.Collections.emptyList();
+        ChatSessionDO s = sessionMapper.selectById(sessionId);
+        if (s == null || !s.getUserId().equals(uid)) {
+            return java.util.Collections.emptyList();  // 权限不通过 → 静默返回空
+        }
+        QueryWrapper<com.zzdzz.ai.persistence.entity.ChatMessageDO> w = new QueryWrapper<>();
+        w.eq("session_id", sessionId).eq("deleted", 0)
+                .in("role", "user", "assistant")
+                .orderByDesc("create_time")
+                .last("LIMIT " + limit);
+        List<com.zzdzz.ai.persistence.entity.ChatMessageDO> desc = messageMapper.selectList(w);
+        java.util.Collections.reverse(desc);  // 升序
+        return desc;
+    }
+
     private Long requireUserId() {
         Long uid = UserContext.getUserId();
         if (uid == null) throw new BizException(ResultCode.UNAUTHORIZED);

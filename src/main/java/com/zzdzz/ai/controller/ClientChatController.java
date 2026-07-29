@@ -79,11 +79,33 @@ public class ClientChatController {
         // 真走 LlmClient → RemoteLlmClient → HTTP 调用 → 完整 OpenAI 协议链路，
         // 不是 controller 硬编码字符串。
 
-        List<Message> messages = new ArrayList<>(2);
+        // === 拼装 messages 数组（多轮上下文） ===
+        // 顺序：system → 历史（按时间升序，最后 N 轮）→ 当前 userInput
+        List<Message> messages = new ArrayList<>(8);
         if (req.getSystemPrompt() != null && !req.getSystemPrompt().isBlank()) {
             messages.add(Message.system(req.getSystemPrompt()));
         }
+        if (req.getSessionId() != null) {
+            try {
+                List<com.zzdzz.ai.persistence.entity.ChatMessageDO> history =
+                        chatMessageService.listRecentMessages(req.getSessionId(), uid, 20);
+                for (com.zzdzz.ai.persistence.entity.ChatMessageDO m : history) {
+                    if ("user".equals(m.getRole())) {
+                        messages.add(Message.user(m.getContent()));
+                    } else if ("assistant".equals(m.getRole())) {
+                        messages.add(Message.assistant(m.getContent()));
+                    }
+                    // 其他 role（tool/system）跳过，避免污染 LLM 上下文
+                }
+            } catch (Exception e) {
+                log.warn("[ClientChatController] 加载历史消息失败（已忽略，走无上下文模式）: {}", e.getMessage());
+            }
+        }
         messages.add(Message.user(req.getUserInput()));
+        log.info("[ClientChatController] invoke: messages.size={}, history={}, system={}",
+                messages.size(),
+                req.getSessionId() == null ? 0 : messages.size() - (req.getSystemPrompt() != null && !req.getSystemPrompt().isBlank() ? 1 : 0) - 1,
+                req.getSystemPrompt() != null && !req.getSystemPrompt().isBlank() ? 1 : 0);
 
         // 持久化 user 消息（先存，即使 LLM 失败也保留用户输入）
         if (req.getSessionId() != null) {
