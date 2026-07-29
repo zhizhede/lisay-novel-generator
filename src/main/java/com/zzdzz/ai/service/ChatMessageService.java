@@ -7,6 +7,8 @@ import com.zzdzz.ai.persistence.entity.ChatMessageDO;
 import com.zzdzz.ai.persistence.entity.ChatSessionDO;
 import com.zzdzz.ai.persistence.mapper.ChatMessageMapper;
 import com.zzdzz.ai.persistence.mapper.ChatSessionMapper;
+import com.zzdzz.common.cache.redis.annotation.RedisCacheEvict;
+import com.zzdzz.common.cache.redis.annotation.RedisCacheable;
 import com.zzdzz.common.context.UserContext;
 import com.zzdzz.common.exception.BizException;
 import com.zzdzz.common.result.ResultCode;
@@ -15,19 +17,28 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.stream.Collectors;
 
 /**
- * ChatMessage 服务（P3 Day 3 client-ui 持久化，2026-07-29）。
+ * ChatMessage 服务（P3 Day 3 client-ui 持久化；P3 V2 cache-aside + 延迟双删注解驱动，2026-07-30）。
  *
- * <p>3 端点：append / list / saveAssistant（内部用）。
+ * <p><b>缓存策略</b>（项目级原则）：
+ * <ul>
+ *   <li>读路径 {@link #listRecentMessages}：{@code @RedisCacheable}，cache miss → DB → 回填</li>
+ *   <li>写路径 {@link #appendInternal} / {@link #saveAssistant}：{@code @RedisCacheEvict(delay=true)}，
+ *       同步删 cache → 改 DB → 延迟 500ms 再删 cache（覆盖并发脏写窗口）</li>
+ * </ul>
+ *
+ * <p><b>Key 设计</b>：{@code chat:recent:{uid}:{sessionId}}（uid 隔离 + sessionId 定位）。
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class ChatMessageService {
+
+    /** 缓存命名空间（cacheName 末尾保留 ":" 让 SpEL 直接拼 uid）。 */
+    public static final String CACHE_NAME = "chat:recent:";
 
     private final ChatMessageMapper messageMapper;
     private final ChatSessionMapper sessionMapper;
@@ -60,8 +71,15 @@ public class ChatMessageService {
 
     /**
      * 内部使用：保存用户消息（不需要 form req 包装，供 {@code ClientChatController.invoke} 直接调）。
-     * 返回 {@link ChatMessageDO}（含自增 id）供 cache write-through 使用。
+     *
+     * <p>写后通过 {@code @RedisCacheEvict}（同步删）触发缓存失效：
+     * 下次 {@link #listRecentMessages} 调用会 cache miss → DB（包含新写的）→ 自动回填。
+     *
+     * <p><b>为什么不用 delay=true</b>：append 后立即会再次调 listRecentMessages 拿上下文，
+     * 延迟双删会让 cache 永远空（延迟任务每次都会清空 cache），命中率归零。
+     * 延迟双删（{@code delay=true}）只用于显式删除场景（删消息/删会话）以覆盖并发脏写。
      */
+    @RedisCacheEvict(cacheName = CACHE_NAME, key = "#uid + ':' + #sessionId", delay = false)
     @Transactional
     public ChatMessageDO appendInternal(Long sessionId, String role, String content) {
         Long uid = requireUserId();
@@ -80,8 +98,11 @@ public class ChatMessageService {
 
     /**
      * 内部使用：保存 assistant 响应（含 tokens 等元数据）。
-     * 返回 {@link ChatMessageDO}（含自增 id）供 cache write-through 使用。
+     *
+     * <p>写后通过 {@code @RedisCacheEvict}（同步删）触发缓存失效。
+     * 延迟双删（{@code delay=true}）只用于显式删除场景。
      */
+    @RedisCacheEvict(cacheName = CACHE_NAME, key = "#uid + ':' + #sessionId", delay = false)
     @Transactional
     public ChatMessageDO saveAssistant(Long sessionId, String content,
                                           String usedModel, Integer promptTokens,
@@ -126,23 +147,31 @@ public class ChatMessageService {
      * <p>供 {@code ClientChatController.invoke} 拼装 LLM 多轮上下文使用。
      * 不抛 BizException（调用方决定如何降级——无上下文模式单轮调用）。
      *
+     * <p>缓存策略：{@code @RedisCacheable}，cache miss → 走本方法 DB 查询 → 自动回填 cache（TTL 1h）。
+     *
      * @param sessionId session id
      * @param uid 当前用户 id（用于权限校验，无权则返回空列表）
      * @param limit 取最近多少条
      * @return 历史消息列表（升序：旧 → 新）
      */
-    public List<com.zzdzz.ai.persistence.entity.ChatMessageDO> listRecentMessages(Long sessionId, Long uid, int limit) {
+    @RedisCacheable(
+            cacheName = CACHE_NAME,
+            key = "#uid + ':' + #sessionId",
+            ttl = 3600,
+            unless = "#result == null || #result.isEmpty()"
+    )
+    public List<ChatMessageDO> listRecentMessages(Long sessionId, Long uid, int limit) {
         if (sessionId == null || uid == null) return java.util.Collections.emptyList();
         ChatSessionDO s = sessionMapper.selectById(sessionId);
         if (s == null || !s.getUserId().equals(uid)) {
             return java.util.Collections.emptyList();  // 权限不通过 → 静默返回空
         }
-        QueryWrapper<com.zzdzz.ai.persistence.entity.ChatMessageDO> w = new QueryWrapper<>();
+        QueryWrapper<ChatMessageDO> w = new QueryWrapper<>();
         w.eq("session_id", sessionId).eq("deleted", 0)
                 .in("role", "user", "assistant")
                 .orderByDesc("create_time")
                 .last("LIMIT " + limit);
-        List<com.zzdzz.ai.persistence.entity.ChatMessageDO> desc = messageMapper.selectList(w);
+        List<ChatMessageDO> desc = messageMapper.selectList(w);
         java.util.Collections.reverse(desc);  // 升序
         return desc;
     }

@@ -76,6 +76,22 @@ jwt:
   # Token 前缀
   prefix: "Bearer "
 
+# Redis 缓存抽象层配置（P3 V2 cache-aside + 延迟双删基建，2026-07-30）
+redis-cache:
+  # 默认缓存 TTL
+  default-ttl: 1h
+  # 默认延迟双删时长（覆盖并发脏写窗口）
+  default-delay-ms: 500
+  # 延迟任务 ZSET key（存待删 cache key + 执行时间戳）
+  zset-key: "cache:delay:evict"
+  # 延迟任务调度间隔（@Scheduled fixedDelay）
+  scheduler-fixed-delay-ms: 100
+  scheduler-enabled: true
+  # 每次扫描到期任务上限（防突发大批量）
+  scan-batch-size: 100
+  # 全局 key 前缀（拼接在 cacheName 之前，可选）
+  key-prefix: ""
+
 # 密码加密开关（RSA）
 # 启用后密钥通过 application-local.yml 的 password.encrypt.private-key / public-key 多行块填入
 # （多行 PEM 用环境变量不便，本文件不预置占位符）

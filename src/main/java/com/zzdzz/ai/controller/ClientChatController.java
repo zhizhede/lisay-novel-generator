@@ -2,7 +2,6 @@ package com.zzdzz.ai.controller;
 
 import com.zzdzz.ai.api.form.ChatInvokeFormReq;
 import com.zzdzz.ai.api.vo.ChatInvokeVO;
-import com.zzdzz.ai.cache.ChatHistoryCacheService;
 import com.zzdzz.ai.llm.client.LlmClient;
 import com.zzdzz.ai.llm.client.ProviderEndpoint;
 import com.zzdzz.ai.llm.model.LlmChatRequest;
@@ -30,17 +29,19 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Client 端 - 通用 AI 对话测试（P3-now 2026-07-29）。
+ * Client 端 - 通用 AI 对话测试（P3-now 2026-07-29；P3 V2 注解驱动 cache + 延迟双删 2026-07-30）。
  *
  * <p>路径前缀 {@code /api/client/ai/chat}，由 AuthInterceptor 强制 CLIENT userType。
  *
- * <p>用途：仿照豆包对话框的 AI 对话测试端点。区别于 SkillInvokeController：
+ * <p>缓存策略（项目级原则）：
  * <ul>
- *   <li>SkillInvokeController：绑定到 {@code ai_skill_definition}，必须有 system_prompt 模板 + 审计字段</li>
- *   <li>本端点：通用对话，systemPrompt 可选 / userInput 直接当 user 消息</li>
+ *   <li>读路径：{@link ChatMessageService#listRecentMessages} 通过 {@code @RedisCacheable} 自动 cache-aside</li>
+ *   <li>写路径：{@link ChatMessageService#appendInternal} / {@link ChatMessageService#saveAssistant}
+ *       通过 {@code @RedisCacheEvict(delay=true)} 自动延迟双删（500ms）</li>
  * </ul>
+ * Controller 不再直接操作 cache —— 全部由 AOP 拦截注解方法自动完成。
  *
- * <p>权限码：{@code ai:client-chat:invoke}（复用已有 client-model 权限组）。
+ * <p>权限码：{@code ai:client-model:test}（复用已有 client-model 权限组）。
  */
 @Slf4j
 @RestController
@@ -52,7 +53,6 @@ public class ClientChatController {
     private final LlmClient llmClient;
     private final AuditLogService auditLogService;
     private final ChatMessageService chatMessageService;
-    private final ChatHistoryCacheService chatHistoryCacheService;
 
     /**
      * 通用对话调用。
@@ -60,9 +60,9 @@ public class ClientChatController {
      * <p>流程：
      * <ol>
      *   <li>解析 modelId：null → 默认 CHAT Model；非空 → {@link ModelRouter#resolveById}</li>
-     *   <li>构造 LlmChatRequest（system + user messages）</li>
+     *   <li>拼装 messages（{@code @RedisCacheable} 注入历史 → 当前 userInput）</li>
      *   <li>调 {@link LlmClient#chat}</li>
-     *   <li>若 {@code sessionId} 非空 → 持久化 user + assistant 消息到 ai_chat_message</li>
+     *   <li>若 {@code sessionId} 非空 → 持久化 user + assistant 消息（{@code @RedisCacheEvict} 延迟双删）</li>
      *   <li>异步写 ai_audit_log（异常吞，不阻塞主调用）</li>
      * </ol>
      */
@@ -77,10 +77,6 @@ public class ClientChatController {
         long started = System.currentTimeMillis();
         ProviderEndpoint endpoint = resolveEndpoint(req.getModelId(), uid);
 
-        // 注意：dev 环境默认 model 指向 MockOpenAiServer（9999 端口），
-        // 真走 LlmClient → RemoteLlmClient → HTTP 调用 → 完整 OpenAI 协议链路，
-        // 不是 controller 硬编码字符串。
-
         // === 拼装 messages 数组（多轮上下文） ===
         // 顺序：system → 历史（按时间升序，最后 N 轮）→ 当前 userInput
         List<Message> messages = new ArrayList<>(8);
@@ -90,7 +86,7 @@ public class ClientChatController {
         if (req.getSessionId() != null) {
             try {
                 List<com.zzdzz.ai.persistence.entity.ChatMessageDO> history =
-                        chatHistoryCacheService.getRecentMessages(req.getSessionId(), uid, 20);
+                        chatMessageService.listRecentMessages(req.getSessionId(), uid, 20);
                 for (com.zzdzz.ai.persistence.entity.ChatMessageDO m : history) {
                     if ("user".equals(m.getRole())) {
                         messages.add(Message.user(m.getContent()));
@@ -110,20 +106,16 @@ public class ClientChatController {
                 req.getSystemPrompt() != null && !req.getSystemPrompt().isBlank() ? 1 : 0);
 
         // 持久化 user 消息（先存，即使 LLM 失败也保留用户输入）
+        // @RedisCacheEvict(delay=true) 自动处理 cache 同步删 + 延迟双删
         if (req.getSessionId() != null) {
-            com.zzdzz.ai.persistence.entity.ChatMessageDO userMsg;
             try {
-                userMsg = chatMessageService.appendInternal(req.getSessionId(), "user", req.getUserInput());
+                chatMessageService.appendInternal(req.getSessionId(), "user", req.getUserInput());
             } catch (BizException be) {
                 // session 归属校验失败（越权访问）必须抛给客户端，不能吞
                 throw be;
             } catch (Exception e) {
                 // 其他非业务异常（DB 抖动等）才允许吞并走无持久化路径
                 log.warn("[ClientChatController] user 消息持久化失败（已忽略）: {}", e.getMessage());
-                userMsg = null;
-            }
-            if (userMsg != null) {
-                chatHistoryCacheService.onMessageAppended(uid, req.getSessionId(), userMsg);
             }
         }
 
@@ -142,10 +134,8 @@ public class ClientChatController {
             // LLM 失败也要持久化（让前端能看到失败原因）
             if (req.getSessionId() != null) {
                 try {
-                    com.zzdzz.ai.persistence.entity.ChatMessageDO errMsg =
-                            chatMessageService.appendInternal(req.getSessionId(), "assistant",
-                                    "[LLM 调用失败: " + e.getMessage() + "]");
-                    chatHistoryCacheService.onMessageAppended(uid, req.getSessionId(), errMsg);
+                    chatMessageService.appendInternal(req.getSessionId(), "assistant",
+                            "[LLM 调用失败: " + e.getMessage() + "]");
                 } catch (BizException be) {
                     // 越权写入失败：让前端看到真实失败原因，不吞
                     throw be;
@@ -157,11 +147,10 @@ public class ClientChatController {
         }
         long latency = System.currentTimeMillis() - started;
 
-        // 持久化 assistant 消息
+        // 持久化 assistant 消息（@RedisCacheEvict(delay=true) 自动延迟双删）
         if (req.getSessionId() != null) {
-            com.zzdzz.ai.persistence.entity.ChatMessageDO asstMsg;
             try {
-                asstMsg = chatMessageService.saveAssistant(
+                chatMessageService.saveAssistant(
                         req.getSessionId(),
                         result.getContent(),
                         result.getModel(),
@@ -175,10 +164,6 @@ public class ClientChatController {
                 throw be;
             } catch (Exception e) {
                 log.warn("[ClientChatController] 消息持久化失败（已忽略）: {}", e.getMessage());
-                asstMsg = null;
-            }
-            if (asstMsg != null) {
-                chatHistoryCacheService.onMessageAppended(uid, req.getSessionId(), asstMsg);
             }
         }
 

@@ -4,6 +4,7 @@ import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
  * 小说生成器启动类。
@@ -20,6 +21,7 @@ import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
         "com.zzdzz.**.mapper",
         "com.zzdzz.ai.persistence"
 })
+@EnableScheduling
 public class NovelGeneratorApplication {
 
     public static void main(String[] args) {
