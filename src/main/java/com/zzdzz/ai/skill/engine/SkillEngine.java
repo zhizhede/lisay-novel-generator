@@ -87,22 +87,44 @@ public class SkillEngine {
                 : UUID.randomUUID().toString().replace("-", "").substring(0, 16);
         MDC.put(AiConstants.MDC_TRACE_ID, traceId);
 
-        SkillResponse resp;
+        SkillResponse resp = null;
+        boolean success = false;
+        Integer failureCode = null;
+        String failureMessage = null;
         try {
             resp = invokeWithTimeout(request, started, traceId);
+            success = true;
+            return resp;
+        } catch (BizException be) {
+            failureCode = be.getCode();
+            failureMessage = be.getMessage();
+            throw be;
+        } catch (Exception e) {
+            failureCode = ResultCode.AI_RUNTIME_UNEXPECTED.getCode();
+            failureMessage = e.getMessage();
+            throw new BizException(ResultCode.AI_RUNTIME_UNEXPECTED,
+                AiModuleInfo.MODULE_NAME + " 异常: " + e.getMessage(), e);
         } finally {
             MDC.remove(AiConstants.MDC_TRACE_ID);
             MDC.remove(AiConstants.MDC_SKILL_CODE);
-        }
 
-        // 审计（吞异常）
-        try {
-            AuditLogDO audit = buildAudit(request, resp);
-            auditLogService.saveQuietly(audit);
-        } catch (Exception e) {
-            log.warn("[SkillEngine] 审计异常已忽略: {}", e.getMessage());
+            // 审计（吞异常）- 即使失败也要写
+            try {
+                SkillResponse auditResp = resp != null ? resp : SkillResponse.builder()
+                    .success(success)
+                    .errorCode(failureCode)
+                    .errorMessage(failureMessage == null ? null : truncate(failureMessage, 500))
+                    .skillCode(request.getSkillCode())
+                    .latencyMillis(System.currentTimeMillis() - started)
+                    .invokedAt(OffsetDateTime.now())
+                    .traceId(traceId)
+                    .build();
+                AuditLogDO audit = buildAudit(request, auditResp);
+                auditLogService.saveQuietly(audit);
+            } catch (Exception e) {
+                log.warn("[SkillEngine] 审计异常已忽略: {}", e.getMessage());
+            }
         }
-        return resp;
     }
 
     private SkillResponse invokeWithTimeout(SkillRequest request, long started, String traceId) {
@@ -114,27 +136,21 @@ public class SkillEngine {
             future.cancel(true);
             log.error("[SkillEngine] 全局超时 {}ms 触发，强制中断: skill={}",
                     AiConstants.SKILL_GLOBAL_TIMEOUT_MILLIS, request.getSkillCode());
-            return SkillResponse.builder()
-                    .success(false)
-                    .errorCode(ResultCode.AI_RUNTIME_UNEXPECTED.getCode())
-                    .errorMessage("Skill 执行超时 (>"
-                            + AiConstants.SKILL_GLOBAL_TIMEOUT_MILLIS + "ms)")
-                    .skillCode(request.getSkillCode())
-                    .latencyMillis(System.currentTimeMillis() - started)
-                    .invokedAt(OffsetDateTime.now())
-                    .traceId(traceId)
-                    .build();
-        } catch (Exception e) {
-            log.error("[SkillEngine] 异步执行异常", e);
-            return SkillResponse.builder()
-                    .success(false)
-                    .errorCode(ResultCode.AI_RUNTIME_UNEXPECTED.getCode())
-                    .errorMessage("Skill 异步执行异常: " + e.getMessage())
-                    .skillCode(request.getSkillCode())
-                    .latencyMillis(System.currentTimeMillis() - started)
-                    .invokedAt(OffsetDateTime.now())
-                    .traceId(traceId)
-                    .build();
+            throw new BizException(ResultCode.AI_RUNTIME_UNEXPECTED,
+                    "Skill 执行超时 (>" + AiConstants.SKILL_GLOBAL_TIMEOUT_MILLIS + "ms)", te);
+        } catch (java.util.concurrent.ExecutionException ee) {
+            // 内部 doInvoke 抛出的异常被 ExecutionException 包裹，解包
+            Throwable cause = ee.getCause();
+            if (cause instanceof BizException be) {
+                throw be;
+            }
+            log.error("[SkillEngine] 异步执行异常", ee);
+            throw new BizException(ResultCode.AI_RUNTIME_UNEXPECTED,
+                    "Skill 异步执行异常: " + (cause == null ? ee.getMessage() : cause.getMessage()), ee);
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            throw new BizException(ResultCode.AI_RUNTIME_UNEXPECTED,
+                    "Skill 执行被中断: " + ie.getMessage(), ie);
         }
     }
 
@@ -187,28 +203,15 @@ public class SkillEngine {
                     .build();
 
         } catch (BizException be) {
+            // 不再吞成 success=false — 直接抛给外层 invokeWithTimeout 处理
             log.warn("[SkillEngine] 业务异常终止: state={} code={} msg={}",
                     state, be.getCode(), be.getMessage());
-            return SkillResponse.builder()
-                    .success(false)
-                    .errorCode(be.getCode())
-                    .errorMessage(truncate(be.getMessage(), 500))
-                    .skillCode(request.getSkillCode())
-                    .latencyMillis(System.currentTimeMillis() - started)
-                    .invokedAt(OffsetDateTime.now())
-                    .traceId(traceId)
-                    .build();
+            throw be;
         } catch (Exception e) {
+            // 不再吞成 success=false — 包装为 BizException 抛给外层
             log.error("[SkillEngine] 未预期异常: state={}", state, e);
-            return SkillResponse.builder()
-                    .success(false)
-                    .errorCode(ResultCode.AI_RUNTIME_UNEXPECTED.getCode())
-                    .errorMessage(truncate(AiModuleInfo.MODULE_NAME + " 异常: " + e.getMessage(), 500))
-                    .skillCode(request.getSkillCode())
-                    .latencyMillis(System.currentTimeMillis() - started)
-                    .invokedAt(OffsetDateTime.now())
-                    .traceId(traceId)
-                    .build();
+            throw new BizException(ResultCode.AI_RUNTIME_UNEXPECTED,
+                    AiModuleInfo.MODULE_NAME + " 异常: " + e.getMessage(), e);
         }
     }
 

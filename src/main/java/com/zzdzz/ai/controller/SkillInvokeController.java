@@ -8,6 +8,7 @@ import com.zzdzz.ai.skill.engine.SkillEngine;
 import com.zzdzz.ai.skill.model.SkillRequest;
 import com.zzdzz.common.context.UserContext;
 import com.zzdzz.common.result.Result;
+import com.zzdzz.common.web.BaseController;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -17,18 +18,28 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.UUID;
+
 /**
  * Skill 调用 HTTP 入口（P1 阶段唯一对外入口）。
  *
  * <p>路径：{@code POST /api/client/ai/skill/invoke}（在 client 端点下，由 AuthInterceptor 强制要求 CLIENT userType）。
  *
  * <p>责任链：HTTP → InputLengthGuard → DTO 转 SkillRequest → SkillEngine → SkillResponse → DTO
+ *
+ * <p>2026-07-30 重构：
+ * <ul>
+ *   <li>继承 {@link BaseController}，统一 Controller 适配逻辑</li>
+ *   <li>修复 🐛 #1：失败时由 SkillEngine 抛 BizException（不再吞成 success=false），
+ *       GlobalExceptionAdvice 统一返回正确业务码</li>
+ *   <li>使用 {@code currentUserId()}/{@code currentUserType()} 替代 UserContext 直调</li>
+ * </ul>
  */
 @Slf4j
 @RestController
 @RequestMapping("/api/client/ai/skill")
 @RequiredArgsConstructor
-public class SkillInvokeController {
+public class SkillInvokeController extends BaseController {
 
     private final SkillEngine engine;
     private final InputLengthGuard guard;
@@ -43,19 +54,13 @@ public class SkillInvokeController {
         if (traceId == null || traceId.isBlank()) {
             traceId = (req.getTraceId() != null && !req.getTraceId().isBlank())
                     ? req.getTraceId()
-                    : java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+                    : UUID.randomUUID().toString().replace("-", "").substring(0, 16);
         }
         MDC.put(AiConstants.MDC_TRACE_ID, traceId);
 
-        // 3. 当前用户上下文（可能未登录）
-        Long userId = null;
-        String userType = null;
-        try {
-            userId = UserContext.getUserId();
-            userType = UserContext.getUserType();
-        } catch (Exception ignore) {
-            // 公开 Skill 容错
-        }
+        // 3. 当前用户上下文（可能未登录 — 公开 Skill 容错）
+        Long userId = safeGet(UserContext::getUserId);
+        String userType = safeGet(UserContext::getUserType);
 
         SkillRequest skillReq = SkillRequest.builder()
                 .skillCode(req.getSkillCode())
@@ -66,6 +71,19 @@ public class SkillInvokeController {
                 .userType(userType)
                 .traceId(traceId)
                 .build();
-        return Result.success(InvokeResponse.from(engine.invoke(skillReq)));
+
+        // 4. 调用 Service，失败时直接抛 BizException（由 GlobalExceptionAdvice 接管）
+        return ok(InvokeResponse.from(engine.invoke(skillReq)));
+    }
+
+    /**
+     * 安全访问 UserContext（公开 Skill 容错 — 未登录时不抛 NPE）。
+     */
+    private <T> T safeGet(java.util.function.Supplier<T> supplier) {
+        try {
+            return supplier.get();
+        } catch (Exception ignore) {
+            return null;
+        }
     }
 }

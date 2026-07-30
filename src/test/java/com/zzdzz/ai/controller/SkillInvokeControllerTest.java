@@ -5,7 +5,7 @@ import com.zzdzz.ai.security.InputLengthGuard;
 import com.zzdzz.ai.skill.engine.SkillEngine;
 import com.zzdzz.ai.skill.model.SkillResponse;
 import com.zzdzz.common.exception.BizException;
-import com.zzdzz.common.exception.GlobalExceptionHandler;
+import com.zzdzz.common.exception.GlobalExceptionAdvice;
 import com.zzdzz.common.result.ResultCode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -68,7 +68,7 @@ class SkillInvokeControllerTest {
         validator.afterPropertiesSet();
 
         mvc = MockMvcBuilders.standaloneSetup(controller)
-                .setControllerAdvice(new GlobalExceptionHandler())
+                .setControllerAdvice(new GlobalExceptionAdvice(null))
                 .setValidator(validator)
                 .build();
     }

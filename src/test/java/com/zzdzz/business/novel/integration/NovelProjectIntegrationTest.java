@@ -130,7 +130,10 @@ class NovelProjectIntegrationTest {
                 .as("create should return 200, body: " + resp.getBody())
                 .isEqualTo(200);
         Map<String, Object> data = json.readValue(resp.getBody(), Map.class);
-        return ((Number) data.get("data")).longValue();
+        // 注意：JacksonConfig 全局 Long → String 序列化（防前端 JS Number 精度丢失），
+        // 所以 create 返回的 id 是 String 而非 Number。
+        Object idObj = data.get("data");
+        return Long.parseLong(idObj == null ? "0" : idObj.toString());
     }
 
     @Test
