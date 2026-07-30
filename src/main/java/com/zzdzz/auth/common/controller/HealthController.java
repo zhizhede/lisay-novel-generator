@@ -27,7 +27,7 @@ import java.time.OffsetDateTime;
 @RequestMapping("/api")
 public class HealthController {
 
-    @GetMapping({"/health", "/admin/health", "/auth/health"})
+    @GetMapping({"/health", "/admin/health", "/auth/health", "/client/health"})
     public Result<HealthResp> health() {
         HealthResp resp = new HealthResp();
         resp.setStatus("UP");

@@ -46,6 +46,9 @@ public enum ResultCode {
 
     // 3xxx 系统
     INTERNAL_ERROR(3000, "服务器内部错误"),
+    OPTIMISTIC_LOCK(3001, "数据已被其他用户修改，请重新加载后再试"),
+    DATA_DUPLICATE_GENERIC(3006, "数据重复"),
+    METHOD_NOT_ALLOWED(3007, "请求方法不允许"),
 
     // ============================================================
     // ★★★ 41xx AI 配置异常（新增 - 见设计文档 Part 2.4.2 / 铁律 13）

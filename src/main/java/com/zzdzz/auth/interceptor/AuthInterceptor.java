@@ -49,6 +49,8 @@ public class AuthInterceptor implements HandlerInterceptor {
             // admin 端
             "/api/admin/login",
             "/api/admin/health",
+            // client 端
+            "/api/client/health",
             // 公钥（前端拿 RSA 公钥，无需登录）
             "/api/public/password-config"
     );
