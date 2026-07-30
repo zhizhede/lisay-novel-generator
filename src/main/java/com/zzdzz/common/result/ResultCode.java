@@ -149,6 +149,7 @@ public enum ResultCode {
     // ============================================================
     // 64xx 工作流业务（P3-now 2026-07-31 新增，详见 init-300-workflow-tables.sql）
     //   65xx 留给后续 DAG/子工作流阶段
+    //   67xx 导出业务（P3-now 2026-07-31 新增）
     // ============================================================
     WORKFLOW_DEFINITION_NOT_FOUND(6401, "工作流定义不存在"),
     WORKFLOW_DEFINITION_DUPLICATE_CODE(6402, "工作流定义 code 已存在"),
@@ -157,7 +158,11 @@ public enum ResultCode {
     WORKFLOW_NODE_NOT_FOUND(6420, "工作流节点实例不存在"),
     WORKFLOW_NODE_INVALID_STATE_FOR_REVIEW(6421, "节点当前状态不允许评审"),
     WORKFLOW_NODE_INVALID_STATE_FOR_CHAT(6422, "节点当前状态不允许对话"),
-    WORKFLOW_INVALID_TRANSITION(6430, "工作流状态流转非法");
+    WORKFLOW_INVALID_TRANSITION(6430, "工作流状态流转非法"),
+
+    // 67xx 导出业务（P3-now 2026-07-31 新增，详见 NovelExportService）
+    NOVEL_EXPORT_FORMAT_INVALID(6701, "导出格式无效（仅支持 txt / md）"),
+    NOVEL_EXPORT_NO_CHAPTERS(6702, "项目无符合导出条件的章节（请检查 status / currentVersionId）");
 
     private final int code;
     private final String message;
