@@ -60,6 +60,7 @@ mybatis-plus:
       logic-delete-value: 1
       logic-not-delete-value: 0
   mapper-locations: classpath*:mapper/**/*.xml
+  type-handlers-package: com.zzdzz.common.persistence.handler
 
 # JWT 配置
 jwt:

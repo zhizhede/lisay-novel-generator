@@ -144,7 +144,20 @@ public enum ResultCode {
     NOVEL_PROJECT_ACCESS_DENIED(6301, "无权访问该项目"),
     NOVEL_CHAPTER_PUBLISHED_LOCKED(6302, "已发布章节不可修改"),
     NOVEL_WORLDVIEW_INCOMPLETE(6303, "世界观未填写完整，无法生成大纲"),
-    NOVEL_CHARACTER_INCOMPLETE(6304, "角色设定未填写完整，无法生成章节");
+    NOVEL_CHARACTER_INCOMPLETE(6304, "角色设定未填写完整，无法生成章节"),
+
+    // ============================================================
+    // 64xx 工作流业务（P3-now 2026-07-31 新增，详见 init-300-workflow-tables.sql）
+    //   65xx 留给后续 DAG/子工作流阶段
+    // ============================================================
+    WORKFLOW_DEFINITION_NOT_FOUND(6401, "工作流定义不存在"),
+    WORKFLOW_DEFINITION_DUPLICATE_CODE(6402, "工作流定义 code 已存在"),
+    WORKFLOW_DEFINITION_NOT_PUBLISHED(6403, "工作流定义未发布，无法启动"),
+    WORKFLOW_INSTANCE_NOT_FOUND(6410, "工作流实例不存在"),
+    WORKFLOW_NODE_NOT_FOUND(6420, "工作流节点实例不存在"),
+    WORKFLOW_NODE_INVALID_STATE_FOR_REVIEW(6421, "节点当前状态不允许评审"),
+    WORKFLOW_NODE_INVALID_STATE_FOR_CHAT(6422, "节点当前状态不允许对话"),
+    WORKFLOW_INVALID_TRANSITION(6430, "工作流状态流转非法");
 
     private final int code;
     private final String message;
