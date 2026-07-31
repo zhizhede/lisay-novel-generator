@@ -1,5 +1,6 @@
 package com.zzdzz.business.novel.api.form;
 
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -31,8 +32,10 @@ public class NovelProjectCreateFormReq implements Serializable {
 
     private Long styleGuideId;
 
+    @Min(value = 1, message = "targetChapterCount 必须 >= 1")
     private Integer targetChapterCount;
 
+    @Min(value = 1, message = "targetWordCount 必须 >= 1")
     private Integer targetWordCount;
 
     @Size(max = 4096)

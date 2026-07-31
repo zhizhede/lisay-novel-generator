@@ -22,6 +22,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * 大纲 Service（业务侧 §3 ④，纯 CRUD）。
@@ -33,6 +35,16 @@ import java.util.List;
  *                    5=生成失败（保留 result + errorMessage，可重生成）
  * </pre>
  *
+ * <p>状态流转约束（非法流转抛 {@code NOVEL_INVALID_STATUS_TRANSITION = 6201}）：
+ * <ul>
+ *   <li>草稿(0) → 生成中(1) / 草稿(0)</li>
+ *   <li>生成中(1) → 已生成(2) / 生成失败(5) / 生成中(1)</li>
+ *   <li>已生成(2) → 已校对(3) / 已生成(2)</li>
+ *   <li>已校对(3) → 已发布(4) / 已校对(3)</li>
+ *   <li>已发布(4) → 已发布(4)（终态）</li>
+ *   <li>生成失败(5) → 草稿(0) / 生成失败(5)（重试）</li>
+ * </ul>
+ *
  * @author novel-generator
  * @since P3 Day 3.5 (2026-08-01)
  */
@@ -43,6 +55,16 @@ public class NovelOutlineService {
 
     private final NovelOutlineMapper outlineMapper;
     private final NovelProjectMapper projectMapper;
+
+    /** 允许的状态流转图（from -> 允许的 to 集合）。与 NovelProjectService 保持一致。 */
+    private static final Map<Short, Set<Short>> ALLOWED_TRANSITIONS = Map.of(
+        NovelConstants.STATUS_DRAFT,             Set.of(NovelConstants.STATUS_DRAFT, NovelConstants.STATUS_GENERATING),
+        NovelConstants.STATUS_GENERATING,        Set.of(NovelConstants.STATUS_GENERATING, NovelConstants.STATUS_GENERATED, NovelConstants.STATUS_GENERATION_FAILED),
+        NovelConstants.STATUS_GENERATED,         Set.of(NovelConstants.STATUS_GENERATED, NovelConstants.STATUS_PROOFREAD),
+        NovelConstants.STATUS_PROOFREAD,         Set.of(NovelConstants.STATUS_PROOFREAD, NovelConstants.STATUS_PUBLISHED),
+        NovelConstants.STATUS_PUBLISHED,         Set.of(NovelConstants.STATUS_PUBLISHED),
+        NovelConstants.STATUS_GENERATION_FAILED, Set.of(NovelConstants.STATUS_GENERATION_FAILED, NovelConstants.STATUS_DRAFT)
+    );
 
     // ==================== 查询 ====================
 
@@ -125,6 +147,15 @@ public class NovelOutlineService {
     )
     public void update(Long id, NovelOutlineUpdateFormReq form) {
         NovelOutlineDO entity = loadOrThrow(id);
+        if (form.getStatus() != null && !form.getStatus().equals(entity.getStatus())) {
+            Short from = entity.getStatus();
+            Short to = form.getStatus();
+            Set<Short> allowed = ALLOWED_TRANSITIONS.getOrDefault(from, Set.of());
+            if (!allowed.contains(to)) {
+                throw new BizException(ResultCode.NOVEL_INVALID_STATUS_TRANSITION,
+                    "状态不允许从 " + from + " 跳转到 " + to + " (允许: " + allowed + ")");
+            }
+        }
         if (form.getTitle() != null) entity.setTitle(form.getTitle());
         if (form.getSummary() != null) entity.setSummary(form.getSummary());
         if (form.getStructureType() != null) entity.setStructureType(form.getStructureType());
