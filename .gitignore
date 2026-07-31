@@ -106,6 +106,8 @@ application-*-local.yml
 *.pem
 *.key
 *.p12
+# 认证 token 文件（dev 调试用，运行时动态写入根目录；不入仓防泄漏）
+*.tok
 
 # ---------- 日志 ----------
 logs/
@@ -150,6 +152,19 @@ skill-audit.log
 *.sql.gz
 *.dump
 *.bak.sql
+# 测试过程中产生的临时 SQL（fixture / 导出快照）
+scripts/.seed-*.sql
+scripts/.export.*
+scripts/reports/.export.*
+# 测试运行输出日志（verify-*.out 等运行产物，非最终报告）
+scripts/.verify-*.out
+scripts/reports/.verify-*.out
+scripts/.compile*.out
+scripts/.novel-boot.log
+scripts/.novel-boot-stdout.out
+scripts/.pserr.log
+# 根目录 npm lockfile（误在 Maven 仓库根跑 npm install 时残留；Maven 项目不消费）
+/package-lock.json
 # PostgreSQL 数据 / 进程文件
 *.pid
 pg_wal/
@@ -162,7 +177,7 @@ pg_stat_tmp/
 *.tar.gz
 
 # ---------- 规则元数据 ----------
-# Last updated: 2026-07-23
+# Last updated: 2026-08-01
 # 维护原则：
 #   1. 默认"忽略一切可能被 IDE / 构建工具 / 助手生成的本地残留"
 #   2. 仅在白名单（!xxx.example）下保留模板文件
