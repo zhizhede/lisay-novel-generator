@@ -74,6 +74,11 @@ public final class NovelConstants {
     public static final String EVENT_PROJECT_DELETED = "PROJECT_DELETED";
     public static final String EVENT_WORLDVIEW_GENERATED = "WORLDVIEW_GENERATED";
     public static final String EVENT_CHARACTER_CREATED = "CHARACTER_CREATED";
+    public static final String EVENT_CHARACTER_UPDATED = "CHARACTER_UPDATED";
+    public static final String EVENT_CHARACTER_DELETED = "CHARACTER_DELETED";
+    public static final String EVENT_OUTLINE_CREATED = "OUTLINE_CREATED";
+    public static final String EVENT_OUTLINE_UPDATED = "OUTLINE_UPDATED";
+    public static final String EVENT_OUTLINE_DELETED = "OUTLINE_DELETED";
     public static final String EVENT_OUTLINE_GENERATED = "OUTLINE_GENERATED";
     public static final String EVENT_CHAPTER_OUTLINE_GENERATED = "CHAPTER_OUTLINE_GENERATED";
     public static final String EVENT_CHAPTER_GENERATED = "CHAPTER_GENERATED";

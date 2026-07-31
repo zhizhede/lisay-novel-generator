@@ -1,0 +1,194 @@
+package com.zzdzz.business.novel.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.zzdzz.business.novel.api.dto.NovelOutlineQueryDTO;
+import com.zzdzz.business.novel.api.form.NovelOutlineCreateFormReq;
+import com.zzdzz.business.novel.api.form.NovelOutlineUpdateFormReq;
+import com.zzdzz.business.novel.api.vo.NovelOutlineDetailVO;
+import com.zzdzz.business.novel.api.vo.NovelOutlineListVO;
+import com.zzdzz.business.novel.audit.AuditEvent;
+import com.zzdzz.business.novel.audit.EntityType;
+import com.zzdzz.business.novel.common.NovelConstants;
+import com.zzdzz.business.novel.persistence.entity.NovelOutlineDO;
+import com.zzdzz.business.novel.persistence.mapper.NovelOutlineMapper;
+import com.zzdzz.business.novel.persistence.mapper.NovelProjectMapper;
+import com.zzdzz.common.api.vo.PageResp;
+import com.zzdzz.common.exception.BizException;
+import com.zzdzz.common.result.ResultCode;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+
+/**
+ * 大纲 Service（业务侧 §3 ④，纯 CRUD）。
+ *
+ * <p>状态机（与 NovelConstants §1 对齐）：
+ * <pre>
+ *   0=草稿 → 1=生成中 → 2=已生成 → 3=已校对 → 4=已发布
+ *                    ↓
+ *                    5=生成失败（保留 result + errorMessage，可重生成）
+ * </pre>
+ *
+ * @author novel-generator
+ * @since P3 Day 3.5 (2026-08-01)
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class NovelOutlineService {
+
+    private final NovelOutlineMapper outlineMapper;
+    private final NovelProjectMapper projectMapper;
+
+    // ==================== 查询 ====================
+
+    public PageResp<NovelOutlineListVO> list(NovelOutlineQueryDTO query) {
+        long current = query.getCurrent() == null || query.getCurrent() < 1 ? 1L : query.getCurrent();
+        long size = query.getSize() == null || query.getSize() < 1 ? 20L : Math.min(query.getSize(), 100L);
+        Page<NovelOutlineDO> page = new Page<>(current, size);
+        LambdaQueryWrapper<NovelOutlineDO> w = new LambdaQueryWrapper<NovelOutlineDO>()
+                .orderByDesc(NovelOutlineDO::getCreateTime);
+        if (query.getProjectId() != null) {
+            w.eq(NovelOutlineDO::getProjectId, query.getProjectId());
+        }
+        if (query.getStructureType() != null) {
+            w.eq(NovelOutlineDO::getStructureType, query.getStructureType());
+        }
+        if (query.getStatus() != null) {
+            w.eq(NovelOutlineDO::getStatus, query.getStatus());
+        }
+        if (query.getKeyword() != null && !query.getKeyword().isBlank()) {
+            w.like(NovelOutlineDO::getTitle, query.getKeyword().trim());
+        }
+        Page<NovelOutlineDO> res = outlineMapper.selectPage(page, w);
+        List<NovelOutlineListVO> records = res.getRecords().stream().map(this::toListVO).toList();
+        return PageResp.<NovelOutlineListVO>builder()
+                .records(records)
+                .total(res.getTotal())
+                .current(res.getCurrent())
+                .size(res.getSize())
+                .build();
+    }
+
+    public NovelOutlineDetailVO get(Long id) {
+        return toDetailVO(loadOrThrow(id));
+    }
+
+    private NovelOutlineDO loadOrThrow(Long id) {
+        NovelOutlineDO entity = outlineMapper.selectById(id);
+        if (entity == null) {
+            throw new BizException(ResultCode.NOVEL_OUTLINE_NOT_FOUND, "id=" + id);
+        }
+        return entity;
+    }
+
+    // ==================== 创建 ====================
+
+    @Transactional
+    @AuditEvent(
+        eventType = NovelConstants.EVENT_OUTLINE_CREATED,
+        entityType = EntityType.NOVEL_OUTLINE,
+        entityIdSpel = "#result",
+        projectIdSpel = "#result",
+        remark = "'创建大纲: ' + #form.title"
+    )
+    public Long create(NovelOutlineCreateFormReq form) {
+        if (projectMapper.selectById(form.getProjectId()) == null) {
+            throw new BizException(ResultCode.NOVEL_PROJECT_NOT_FOUND, "projectId=" + form.getProjectId());
+        }
+        NovelOutlineDO entity = new NovelOutlineDO();
+        entity.setProjectId(form.getProjectId());
+        entity.setTitle(form.getTitle());
+        entity.setSummary(form.getSummary());
+        entity.setStructureType(form.getStructureType() == null ? "tree" : form.getStructureType());
+        entity.setTotalChapters(form.getTotalChapters() == null ? NovelConstants.DEFAULT_TOTAL_CHAPTERS : form.getTotalChapters());
+        entity.setTotalVolumes(form.getTotalVolumes() == null ? NovelConstants.DEFAULT_TOTAL_VOLUMES : form.getTotalVolumes());
+        entity.setVersionTag(NovelConstants.DEFAULT_VERSION_TAG);
+        entity.setStatus(NovelConstants.STATUS_DRAFT);
+        outlineMapper.insert(entity);
+        return entity.getId();
+    }
+
+    // ==================== 更新 ====================
+
+    @Transactional
+    @AuditEvent(
+        eventType = NovelConstants.EVENT_OUTLINE_UPDATED,
+        entityType = EntityType.NOVEL_OUTLINE,
+        entityIdSpel = "#id",
+        projectIdSpel = "#id",
+        remark = "'更新大纲 id=' + #id"
+    )
+    public void update(Long id, NovelOutlineUpdateFormReq form) {
+        NovelOutlineDO entity = loadOrThrow(id);
+        if (form.getTitle() != null) entity.setTitle(form.getTitle());
+        if (form.getSummary() != null) entity.setSummary(form.getSummary());
+        if (form.getStructureType() != null) entity.setStructureType(form.getStructureType());
+        if (form.getTotalChapters() != null) entity.setTotalChapters(form.getTotalChapters());
+        if (form.getTotalVolumes() != null) entity.setTotalVolumes(form.getTotalVolumes());
+        if (form.getVersionTag() != null) entity.setVersionTag(form.getVersionTag());
+        if (form.getStatus() != null) entity.setStatus(form.getStatus());
+        int affected = outlineMapper.updateById(entity);
+        if (affected == 0) {
+            throw new BizException(ResultCode.INTERNAL_ERROR, "更新失败（可能版本冲突或已删除）");
+        }
+    }
+
+    // ==================== 删除 ====================
+
+    @Transactional
+    @AuditEvent(
+        eventType = NovelConstants.EVENT_OUTLINE_DELETED,
+        entityType = EntityType.NOVEL_OUTLINE,
+        entityIdSpel = "#id",
+        projectIdSpel = "#id",
+        remark = "'软删除大纲 id=' + #id"
+    )
+    public void delete(Long id) {
+        loadOrThrow(id);
+        int affected = outlineMapper.deleteById(id);
+        if (affected == 0) {
+            throw new BizException(ResultCode.INTERNAL_ERROR, "删除失败");
+        }
+    }
+
+    // ==================== DO → VO 投影 ====================
+
+    private NovelOutlineListVO toListVO(NovelOutlineDO e) {
+        return NovelOutlineListVO.builder()
+                .id(e.getId())
+                .projectId(e.getProjectId())
+                .title(e.getTitle())
+                .structureType(e.getStructureType())
+                .totalChapters(e.getTotalChapters())
+                .totalVolumes(e.getTotalVolumes())
+                .versionTag(e.getVersionTag())
+                .status(e.getStatus())
+                .createTime(e.getCreateTime())
+                .updateTime(e.getUpdateTime())
+                .build();
+    }
+
+    private NovelOutlineDetailVO toDetailVO(NovelOutlineDO e) {
+        return NovelOutlineDetailVO.builder()
+                .id(e.getId())
+                .projectId(e.getProjectId())
+                .title(e.getTitle())
+                .summary(e.getSummary())
+                .structureType(e.getStructureType())
+                .totalChapters(e.getTotalChapters())
+                .totalVolumes(e.getTotalVolumes())
+                .versionTag(e.getVersionTag())
+                .status(e.getStatus())
+                .errorMessage(e.getErrorMessage())
+                .createdBy(e.getCreatedBy())
+                .updatedBy(e.getUpdatedBy())
+                .createTime(e.getCreateTime())
+                .updateTime(e.getUpdateTime())
+                .build();
+    }
+}
