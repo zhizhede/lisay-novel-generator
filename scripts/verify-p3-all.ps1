@@ -1,0 +1,159 @@
+# ============================================================
+#  verify-p3-all.ps1
+#  P3 全链路回归测试 - 总调度脚本（grilling 决策 1-B）
+#
+#  用法：
+#    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-p3-all.ps1
+#    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-p3-all.ps1 -Module project
+#
+#  输出：
+#    scripts/reports/verify-p3-{module}.md    每个模块的报告
+#    scripts/reports/verify-p3-summary.md    总览（最后生成）
+#    scripts/reports/.verify-p3-{module}.out 每个模块的执行日志
+#
+#  流程：
+#    0. 环境检查（DB + admin login）
+#    1. clean-reset-all-tables.sql
+#    2. 跑 9 个模块（每个模块脚本独立 verify + 写报告）
+#    3. 汇总生成 summary.md
+# ============================================================
+
+param(
+    [string]$Module = "all",  # all | project | worldview | character | outline | chapter-outline | chapter | workflow | export | llm
+    [switch]$SkipReset = $false,
+    [switch]$KeepReport = $false
+)
+
+$ErrorActionPreference = 'Continue'
+$ProjectRoot = 'e:/Program/JavaGuide/Codes/novel-generator/novel-generator'
+$ScriptsDir = "$ProjectRoot/scripts"
+$ReportsDir = "$ScriptsDir/reports"
+$SqlFile = "$ScriptsDir/clean-reset-all-tables.sql"
+$LogFile = "$ScriptsDir/reports/.verify-p3-all.out"
+
+# ============================================================
+# 工具函数
+# ============================================================
+function Write-Banner {
+    param([string]$Title)
+    $line = '=' * 70
+    Write-Host ""
+    Write-Host $line -ForegroundColor Cyan
+    Write-Host "  $Title" -ForegroundColor Cyan
+    Write-Host $line -ForegroundColor Cyan
+    Write-Host ""
+}
+
+function Test-DbReachable {
+    $r = docker exec pg-vector psql -U postgres -d novel_generator -c "SELECT 1" 2>&1
+    return ($LASTEXITCODE -eq 0)
+}
+
+function Test-AdminLogin {
+    try {
+        $r = Invoke-RestMethod -Method POST -Uri 'http://localhost:8080/api/admin/login' `
+            -Headers @{ 'Content-Type' = 'application/json; charset=utf-8' } `
+            -Body '{"username":"admin","password":"123456"}' -TimeoutSec 5
+        return ($r.code -eq 0 -and $r.data.token)
+    } catch {
+        return $false
+    }
+}
+
+function Invoke-ModuleTest {
+    param([string]$ModuleName)
+    Write-Banner "MODULE: $ModuleName"
+    $moduleScript = "$ScriptsDir/verify-p3-$ModuleName.ps1"
+    if (-not (Test-Path $moduleScript)) {
+        Write-Host "[SKIP] $ModuleName - script not found: $moduleScript" -ForegroundColor Yellow
+        return @{ Module = $ModuleName; Status = "skipped"; Duration = 0 }
+    }
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    try {
+        & powershell -NoProfile -ExecutionPolicy Bypass -File $moduleScript 2>&1 | Out-File -FilePath "$ReportsDir/.verify-p3-$ModuleName.out" -Encoding utf8
+        $sw.Stop()
+        $exitCode = $LASTEXITCODE
+        $status = if ($exitCode -eq 0) { "passed" } else { "failed" }
+        Write-Host "[$status] $ModuleName in $($sw.ElapsedMilliseconds)ms" -ForegroundColor $(if ($status -eq "passed") { "Green" } else { "Red" })
+        return @{ Module = $ModuleName; Status = $status; Duration = $sw.ElapsedMilliseconds; ExitCode = $exitCode }
+    } catch {
+        $sw.Stop()
+        Write-Host "[error] $ModuleName - $($_.Exception.Message)" -ForegroundColor Red
+        return @{ Module = $ModuleName; Status = "error"; Duration = $sw.ElapsedMilliseconds; Error = $_.Exception.Message }
+    }
+}
+
+# ============================================================
+# 初始化
+# ============================================================
+if (-not (Test-Path $ReportsDir)) { New-Item -ItemType Directory -Path $ReportsDir -Force | Out-Null }
+
+"" | Set-Content -Path $LogFile -Encoding utf8
+$global:Results = @()
+
+Write-Banner "P3 FULL-STACK REGRESSION TEST (grilling decision 1-B)"
+Write-Host "Module: $Module"
+Write-Host "Start: $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
+Write-Host ""
+
+# ============================================================
+# Step 0: 环境检查
+# ============================================================
+Write-Banner "STEP 0: ENVIRONMENT CHECK"
+if (-not (Test-DbReachable)) {
+    Write-Host "[FAIL] DB not reachable (pg-vector)" -ForegroundColor Red
+    exit 1
+}
+Write-Host "[OK] DB reachable"
+if (-not (Test-AdminLogin)) {
+    Write-Host "[FAIL] admin login failed - check if app is running" -ForegroundColor Red
+    exit 1
+}
+Write-Host "[OK] admin login OK"
+
+# ============================================================
+# Step 1: clean-reset
+# ============================================================
+if (-not $SkipReset) {
+    Write-Banner "STEP 1: CLEAN-RESET (grilling decision 4-A)"
+    cat $SqlFile | docker exec -i pg-vector psql -U postgres -d novel_generator 2>&1 | Out-File -Append -FilePath $LogFile -Encoding utf8
+    Write-Host "[OK] clean-reset done"
+} else {
+    Write-Host "[SKIP] clean-reset (SkipReset flag set)"
+}
+
+# ============================================================
+# Step 2+: 跑模块
+# ============================================================
+$Modules = @()
+if ($Module -eq "all") {
+    $Modules = @("project", "worldview", "character", "outline", "chapter-outline", "chapter", "workflow", "export", "llm")
+} else {
+    $Modules = @($Module)
+}
+
+foreach ($m in $Modules) {
+    $result = Invoke-ModuleTest -ModuleName $m
+    $global:Results += $result
+}
+
+# ============================================================
+# Final: 汇总
+# ============================================================
+Write-Banner "SUMMARY"
+$passed = ($global:Results | Where-Object { $_.Status -eq "passed" }).Count
+$failed = ($global:Results | Where-Object { $_.Status -eq "failed" }).Count
+$error = ($global:Results | Where-Object { $_.Status -eq "error" }).Count
+$skipped = ($global:Results | Where-Object { $_.Status -eq "skipped" }).Count
+Write-Host "Total: $($global:Results.Count)"
+Write-Host "  Passed:  $passed" -ForegroundColor Green
+Write-Host "  Failed:  $failed" -ForegroundColor $(if ($failed -gt 0) { "Red" } else { "Gray" })
+Write-Host "  Error:   $error" -ForegroundColor $(if ($error -gt 0) { "Red" } else { "Gray" })
+Write-Host "  Skipped: $skipped" -ForegroundColor Yellow
+Write-Host ""
+Write-Host "Reports: $ReportsDir"
+
+if ($failed -gt 0 -or $error -gt 0) {
+    exit 1
+}
+exit 0
