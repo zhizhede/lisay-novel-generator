@@ -95,9 +95,9 @@ public class NovelChapterOutlineGenerationService
 
     @Override
     protected void handleSuccess(NovelChapterOutlineDO entity, SkillResponse skillResp) {
-        String raw = skillResp.getContent() == null ? "" : skillResp.getContent().trim();
-        // 兼容：AI 偶尔会把 JSON 包在 ```json ... ``` 里
-        raw = stripCodeFence(raw);
+        String raw = skillResp.getContent() == null ? "" : skillResp.getContent();
+        // 修真 P3 Day 4 #2：宽容提取 JSON（兼容 think chain / XML 碎片 / 围栏）
+        raw = extractJson(raw);
         if (raw.isEmpty()) {
             throw new IllegalStateException("AI 返回内容为空");
         }
@@ -211,6 +211,57 @@ public class NovelChapterOutlineGenerationService
             }
         }
         return trimmed.trim();
+    }
+
+    /**
+     * 修真 P3 Day 4 #2：宽容地从 LLM 输出中提取 JSON。
+     * MiniMax-M3 等模型偶尔会泄露 thinking chain（<think>...</think>）、
+     * XML/HTML 片段（<...>）或前后说明文字，导致严格 JSON 解析失败。
+     *
+     * 提取策略（按顺序尝试）：
+     * 1. 去掉 ```json``` 围栏
+     * 2. 去掉 <think>...</think> 思考链块
+     * 3. 去掉首尾的说明文字（找第一个 { 或 [ 和最后一个 } 或 ]）
+     */
+    static String extractJson(String raw) {
+        if (raw == null) return "";
+        String s = raw.trim();
+        if (s.isEmpty()) return s;
+
+        // 1) ```json``` 围栏
+        s = stripCodeFence(s);
+
+        // 2) <think>...</think> 块（DeepSeek/MiniMax-M3 思考链泄露）
+        s = s.replaceAll("(?is)<think\\b[^>]*>.*?</think>", "");
+        s = s.replaceAll("(?is)<think\\b[^>]*>.*$", ""); // 未闭合的尾巴
+
+        // 3) 找第一个 { 或 [ 作为起点
+        int jsonStart = -1;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '{' || c == '[') {
+                jsonStart = i;
+                break;
+            }
+        }
+        if (jsonStart > 0) {
+            s = s.substring(jsonStart);
+        }
+
+        // 4) 找最后一个 } 或 ] 作为终点
+        int jsonEnd = -1;
+        for (int i = s.length() - 1; i >= 0; i--) {
+            char c = s.charAt(i);
+            if (c == '}' || c == ']') {
+                jsonEnd = i + 1;
+                break;
+            }
+        }
+        if (jsonEnd > 0 && jsonEnd < s.length()) {
+            s = s.substring(0, jsonEnd);
+        }
+
+        return s.trim();
     }
 
     private static Map<String, String> toVarMap(ChapterGenContext ctx) {
