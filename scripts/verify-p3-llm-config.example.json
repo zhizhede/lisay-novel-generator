@@ -1,0 +1,37 @@
+{
+  "$schema": "verify-p3-llm-config schema v1",
+  "comment": "verify-p3-llm.ps1 读取此文件加载 LLM 测试 Provider/Model 到 DB。真实 key 放 scripts/.verify-p3-llm-config.json（gitignore）。",
+  "providers": [
+    {
+      "id": "MiniMax-M3",
+      "name": "MiniMax-M3",
+      "vendor": "MiniMax",
+      "apiKey": "REPLACE_ME",
+      "url": "https://api.minimaxi.com/v1",
+      "supportsToolCall": true,
+      "supportsImages": true,
+      "maxContextTokens": 16384
+    }
+  ],
+  "testCases": {
+    "chatInvoke": {
+      "endpoint": "/api/client/ai/chat/invoke",
+      "expectStatus": 0,
+      "minContentLength": 5,
+      "timeoutSec": 60
+    },
+    "chapterGenerate": {
+      "endpoint": "/api/admin/novel/chapters/generate",
+      "expectStatus": 0,
+      "expectChapterStatus": 2,
+      "minContentLength": 200,
+      "timeoutSec": 120
+    },
+    "chapterOutlineGenerate": {
+      "endpoint": "/api/admin/novel/chapter-outlines/generate",
+      "expectStatus": 0,
+      "minScenesCount": 3,
+      "timeoutSec": 90
+    }
+  }
+}

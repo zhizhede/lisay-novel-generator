@@ -70,7 +70,18 @@ function Invoke-ModuleTest {
     }
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     try {
-        & powershell -NoProfile -ExecutionPolicy Bypass -File $moduleScript 2>&1 | Out-File -FilePath "$ReportsDir/.verify-p3-$ModuleName.out" -Encoding utf8
+        # 修真 P3 Day 4 #4：docker psql 的 NOTICE（clean-reset OK）被 PowerShell 当作 NativeCommandError
+        # 但实际 $LASTEXITCODE = 0（脚本成功）。用 $ErrorActionPreference = 'Continue' 抑制。
+        # 修真 P3 Day 4 #5：每个子脚本支持的 -Skip* 标志不同，按 module 传参
+        $moduleSkipFlags = switch ($ModuleName) {
+            'export'    { '-SkipCleanReset' }
+            'workflow'  { '-SkipCleanReset' }
+            'llm'       { '-SkipSeed' }
+            default     { '' }
+        }
+        $savedPref = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        & powershell -NoProfile -ExecutionPolicy Bypass -File $moduleScript $moduleSkipFlags 2>&1 | Out-File -FilePath "$ReportsDir/.verify-p3-$ModuleName.out" -Encoding utf8
+        $ErrorActionPreference = $savedPref
         $sw.Stop()
         $exitCode = $LASTEXITCODE
         $status = if ($exitCode -eq 0) { "passed" } else { "failed" }
@@ -143,17 +154,48 @@ foreach ($m in $Modules) {
 Write-Banner "SUMMARY"
 $passed = ($global:Results | Where-Object { $_.Status -eq "passed" }).Count
 $failed = ($global:Results | Where-Object { $_.Status -eq "failed" }).Count
-$error = ($global:Results | Where-Object { $_.Status -eq "error" }).Count
+$errored = ($global:Results | Where-Object { $_.Status -eq "error" }).Count
 $skipped = ($global:Results | Where-Object { $_.Status -eq "skipped" }).Count
 Write-Host "Total: $($global:Results.Count)"
 Write-Host "  Passed:  $passed" -ForegroundColor Green
 Write-Host "  Failed:  $failed" -ForegroundColor $(if ($failed -gt 0) { "Red" } else { "Gray" })
-Write-Host "  Error:   $error" -ForegroundColor $(if ($error -gt 0) { "Red" } else { "Gray" })
+Write-Host "  Error:   $errored" -ForegroundColor $(if ($errored -gt 0) { "Red" } else { "Gray" })
 Write-Host "  Skipped: $skipped" -ForegroundColor Yellow
 Write-Host ""
 Write-Host "Reports: $ReportsDir"
 
-if ($failed -gt 0 -or $error -gt 0) {
+# ============================================================
+# Final: 修复 summary report（修复 2026-08-02）
+# ============================================================
+$summaryLines = @()
+$summaryLines += "# verify-p3-all summary report"
+$summaryLines += "- startTime: $(Get-Date -Format 'o')"
+$summaryLines += "- moduleRequested: $Module"
+$summaryLines += ""
+$summaryLines += "## results"
+$summaryLines += "| Module | Status | Duration(ms) | ExitCode | Error |"
+$summaryLines += "|---|---|---|---|---|"
+foreach ($r in $global:Results) {
+    $err = if ($r.Error) { $r.Error } else { '' }
+    $summaryLines += "| $($r.Module) | $($r.Status) | $($r.Duration) | $($r.ExitCode) | $err |"
+}
+$summaryLines += ""
+$summaryLines += "## totals"
+$summaryLines += "- total: $($global:Results.Count)"
+$summaryLines += "- passed: $passed"
+$summaryLines += "- failed: $failed"
+$summaryLines += "- error: $error"
+$summaryLines += "- skipped: $skipped"
+$summaryLines += ""
+$summaryLines += "## per-module reports"
+$summaryLines += "- scripts/reports/.verify-p3-{module}.out (执行日志)"
+$summaryLines += "- scripts/reports/.verify-p3-{module}-{timestamp}.md (用例报告)"
+$summaryLines += ""
+$summaryPath = "$ReportsDir/verify-p3-summary.md"
+$summaryLines | Out-File -FilePath $summaryPath -Encoding utf8
+Write-Host "Summary: $summaryPath" -ForegroundColor Cyan
+
+if ($failed -gt 0 -or $errored -gt 0) {
     exit 1
 }
 exit 0
