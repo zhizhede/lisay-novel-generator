@@ -1,6 +1,6 @@
 # P3 Module Test Report - outline
 
-> Generated: 2026-08-01 02:04:10
+> Generated: 2026-08-02 05:10:10
 > Module: outline CRUD (P3 Day 3.5 / Option C)
 > Total: 38  Passed: 38  Failed: 0  PassRate: 100%
 
@@ -85,7 +85,7 @@
 ## Database State
 
 - novel_outline: [OK] (actual=2 rows, expected 2 after soft-delete outlineId2)
-- novel_event_log: [OK] (actual=18 novel_outline audit entries, @AuditEvent aspect works)
+- novel_event_log: [OK] (actual=9 novel_outline audit entries, @AuditEvent aspect works)
 
 ## Key Findings
 

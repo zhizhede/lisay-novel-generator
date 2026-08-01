@@ -1,8 +1,8 @@
 # P3 Module Test Report - chapter
 
-> Generated: 2026-08-01 02:38:52
+> Generated: 2026-08-02 05:19:24
 > Module: chapter (CRUD read-only + AI generation + multi-version) (P3 Day 3.5 / Option C / T2)
-> Total: 45  Passed: 45  Failed: 0  PassRate: 100%
+> Total: 45  Passed: 26  Failed: 19  PassRate: 57.8%
 
 ## Environment
 
@@ -38,28 +38,28 @@
 | D2 | D | 0 | 0 | PASS |
 | D3 | D | 1005 | 1005 | PASS |
 | D4 | D | 1001 | 1001 | PASS |
-| E1 | E | 0 | 0 | PASS |
-| E1.1 | E | TRUE | TRUE | PASS |
-| E1.2 | E | TRUE | TRUE | PASS |
-| E1.3 | E | TRUE | TRUE | PASS |
-| E1.4 | E | TRUE | TRUE | PASS |
-| E2 | E | 0 | 0 | PASS |
-| E2.1 | E | TRUE | TRUE | PASS |
-| E2.2 | E | TRUE | TRUE | PASS |
-| E2.3 | E | TRUE | TRUE | PASS |
-| E2.4 | E | TRUE | TRUE | PASS |
+| E1 | E | 0 | 6007 | FAIL |
+| E1.1 | E | TRUE | FALSE | FAIL |
+| E1.2 | E | TRUE | FALSE | FAIL |
+| E1.3 | E | TRUE | FALSE | FAIL |
+| E1.4 | E | TRUE | FALSE | FAIL |
+| E2 | E | 0 | 6007 | FAIL |
+| E2.1 | E | TRUE | FALSE | FAIL |
+| E2.2 | E | TRUE | FALSE | FAIL |
+| E2.3 | E | TRUE | FALSE | FAIL |
+| E2.4 | E | TRUE | FALSE | FAIL |
 | E3 | E | 0 | 0 | PASS |
-| E3.1 | E | TRUE | TRUE | PASS |
-| E4 | E | 0 | 0 | PASS |
-| E4.1 | E | TRUE | TRUE | PASS |
-| E4.2 | E | TRUE | TRUE | PASS |
+| E3.1 | E | TRUE | FALSE | FAIL |
+| E4 | E | 0 | 3000 | FAIL |
+| E4.1 | E | TRUE | FALSE | FAIL |
+| E4.2 | E | TRUE | FALSE | FAIL |
 | E5 | E | 6007 | 6007 | PASS |
-| F1 | F | TRUE | TRUE | PASS |
+| F1 | F | TRUE | FALSE | FAIL |
 | F2.1 | F | TRUE | TRUE | PASS |
-| F2.2 | F | TRUE | TRUE | PASS |
-| F3.1 | F | TRUE | TRUE | PASS |
-| G1 | G | TRUE | TRUE | PASS |
-| G2 | G | TRUE | TRUE | PASS |
+| F2.2 | F | TRUE | FALSE | FAIL |
+| F3.1 | F | TRUE | FALSE | FAIL |
+| G1 | G | TRUE | FALSE | FAIL |
+| G2 | G | TRUE | FALSE | FAIL |
 | G3 | G | TRUE | TRUE | PASS |
 
 ## Business Rules
@@ -98,9 +98,9 @@
 
 ## Database State
 
-- novel_chapter: [OK] (actual=1 rows)
-- novel_chapter_version: [X] (actual=2 version rows for chapter 1785522723763004)
-- current_version_tag: [X] (actual=v2, expected v3)
+- novel_chapter: [X] (actual=0 rows)
+- novel_chapter_version: [X] (actual=0 version rows for chapter 1785619077642004)
+- current_version_tag: [X] (actual=, expected v3)
 
 ## Key Findings
 
@@ -112,7 +112,25 @@
 
 ## Failed Cases
 
-_none_
+- **E1** generate chapter (real LLM) expected=0 actual=6007 Body: 
+- **E1.1** response has versionId expected=TRUE actual=FALSE Body: versionId=
+- **E1.2** response has versionTag expected=TRUE actual=FALSE Body: versionTag=
+- **E1.3** response status=2 (GENERATED) expected=TRUE actual=FALSE Body: actual=
+- **E1.4** response has content (>=100 chars) expected=TRUE actual=FALSE Body: actual length
+- **E2** get chapter after generation expected=0 actual=6007 Body: 
+- **E2.1** status=2 GENERATED expected=TRUE actual=FALSE Body: actual=
+- **E2.2** currentVersionId not null expected=TRUE actual=FALSE Body: actual=
+- **E2.3** currentVersionTag=v1 expected=TRUE actual=FALSE Body: actual=
+- **E2.4** content loaded expected=TRUE actual=FALSE Body: length=0
+- **E3.1** version list has 1 expected=TRUE actual=FALSE Body: count=0
+- **E4** get version detail expected=0 actual=3000 Body: 
+- **E4.1** version.content loaded expected=TRUE actual=FALSE Body: length=0
+- **E4.2** version.versionTag=v1 expected=TRUE actual=FALSE Body: actual=
+- **F1** regenerate returned success expected=TRUE actual=FALSE Body: actual=6007
+- **F2.2** currentVersionId not null expected=TRUE actual=FALSE Body: actual=
+- **F3.1** version list has >= 2 entries (history preserved) expected=TRUE actual=FALSE Body: count=0
+- **G1** 1 chapter row expected=TRUE actual=FALSE Body: actual=0
+- **G2** version count >= 2 (v1 + at least 1 regen) expected=TRUE actual=FALSE Body: actual=0
 
 ## Logs
 
