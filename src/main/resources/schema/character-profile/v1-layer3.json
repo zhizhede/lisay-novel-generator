@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://novel-generator.local/schema/character-profile/v1-layer3.json",
+  "title": "P4 Character Profile Layer 3 — behavior_rules",
+  "description": "P4 D-11: Layer 3 — 行为规则 4 件套。",
+  "type": "object",
+  "required": ["behavior_rules"],
+  "additionalProperties": true,
+  "properties": {
+    "behavior_rules": {
+      "type": "object",
+      "required": ["normal", "trigger_condition", "trigger_performance", "reset_condition"],
+      "additionalProperties": true,
+      "properties": {
+        "normal": { "type": "string", "minLength": 3 },
+        "trigger_condition": { "type": "string", "minLength": 3 },
+        "trigger_performance": { "type": "string", "minLength": 3 },
+        "reset_condition": { "type": "string", "minLength": 3 },
+        "external_state": { "type": "string", "minLength": 3 }
+      }
+    }
+  }
+}

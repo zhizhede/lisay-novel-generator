@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://novel-generator.zzdzz.com/schema/character-profile/v1-lite.json",
+  "title": "CharacterProfile Lite Schema",
+  "description": "P4 D-1: Lite 模板，覆盖 L4 路人/背景角色。极简参数包。",
+  "type": "object",
+  "required": ["metadata", "function_tags", "must_have_reactions"],
+  "additionalProperties": false,
+  "properties": {
+    "metadata": {
+      "type": "object",
+      "required": ["name", "level"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "level": { "type": "string", "enum": ["L4"] },
+        "genre_tags": { "type": "array", "items": { "type": "string" }, "maxItems": 3 }
+      }
+    },
+    "function_tags": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 5,
+      "items": { "type": "string" },
+      "description": "功能标签"
+    },
+    "must_have_reactions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["trigger", "response"],
+        "properties": {
+          "trigger": { "type": "string", "minLength": 1 },
+          "response": { "type": "string", "minLength": 1 }
+        }
+      },
+      "description": "必带反应"
+    }
+  }
+}

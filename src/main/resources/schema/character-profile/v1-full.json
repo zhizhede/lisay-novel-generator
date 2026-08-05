@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://novel-generator.zzdzz.com/schema/character-profile/v1-full.json",
+  "title": "CharacterProfile Full Schema",
+  "description": "P4 D-1: Full 模板，覆盖 L1 主角/重点角色。包含 5 层主体 + 6 个拓展字段 + 写作禁令 + 验收标准。",
+  "type": "object",
+  "required": ["metadata", "external_impression", "inner_core", "behavior_rules", "detail_pool", "writing_prohibitions"],
+  "additionalProperties": false,
+  "properties": {
+    "metadata": {
+      "type": "object",
+      "required": ["name", "blank_permission", "core_type", "level"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "blank_permission": {
+          "type": "string",
+          "enum": ["CORE_LOCKED_SURFACE_LIMITED", "CORE_ANCHORED_SURFACE_OPEN"],
+          "description": "留白权限梯度"
+        },
+        "core_type": { "type": "string", "enum": ["STATIC", "EVOLVING"], "description": "内核类型" },
+        "level": { "type": "string", "enum": ["L1", "L2", "L3", "L4"], "description": "角色级别" },
+        "work_origin": { "type": "string", "maxLength": 200, "description": "原作溯源" },
+        "genre_tags": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "external_impression": {
+      "type": "object",
+      "required": ["general", "multi_view", "limit"],
+      "additionalProperties": false,
+      "properties": {
+        "general": { "type": "string", "minLength": 5 },
+        "multi_view": { "type": "array", "minItems": 2, "items": { "type": "string" } },
+        "limit": { "type": "string" }
+      }
+    },
+    "inner_core": {
+      "type": "object",
+      "required": ["fear", "desire", "self_logic", "limit"],
+      "additionalProperties": false,
+      "properties": {
+        "fear": { "type": "string", "minLength": 3 },
+        "desire": { "type": "string", "minLength": 3 },
+        "self_logic": { "type": "string", "minLength": 3 },
+        "limit": { "type": "string" }
+      }
+    },
+    "behavior_rules": {
+      "type": "object",
+      "required": ["normal", "trigger_condition", "trigger_performance", "reset_condition"],
+      "additionalProperties": false,
+      "properties": {
+        "normal": { "type": "string", "minLength": 3 },
+        "trigger_condition": { "type": "string", "minLength": 3 },
+        "trigger_performance": { "type": "string", "minLength": 3 },
+        "reset_condition": { "type": "string", "minLength": 3 },
+        "external_state": { "type": "string" }
+      }
+    },
+    "detail_pool": {
+      "type": "object",
+      "required": ["must_have", "casual", "limit"],
+      "additionalProperties": false,
+      "properties": {
+        "must_have": { "type": "array", "minItems": 2, "items": { "type": "string" } },
+        "casual": { "type": "array", "items": { "type": "string" } },
+        "limit": { "type": "string" }
+      }
+    },
+    "writing_prohibitions": {
+      "type": "array",
+      "minItems": 5,
+      "maxItems": 6,
+      "items": { "type": "string", "minLength": 5 },
+      "description": "T-2 修复：硬约束 5-6 条"
+    },
+    "acceptance_criteria": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pass": { "type": "array", "minItems": 2, "items": { "type": "string" } },
+        "fail": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "extensions": {
+      "type": "object",
+      "description": "T-1 修复：仅在 core_type=EVOLVING 时允许 evolution_timeline 非空",
+      "additionalProperties": false,
+      "properties": {
+        "evolution_timeline": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["phase", "trigger"],
+            "properties": {
+              "phase": { "type": "string" },
+              "trigger": { "type": "string" },
+              "manifestation": { "type": "string" }
+            }
+          }
+        },
+        "key_symbols": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name"],
+            "properties": {
+              "name": { "type": "string" },
+              "tool_meaning": { "type": "string" },
+              "emotional_meaning": { "type": "string" },
+              "symbolic_meaning": { "type": "string" }
+            }
+          }
+        },
+        "narrative_voice": {
+          "type": "object",
+          "properties": {
+            "pov": { "type": "string", "enum": ["OMNISCIENT", "FIRST_PERSON_LIMITED", "THIRD_PERSON_OBJECTIVE", "MIXED"] },
+            "language_register": { "type": "string" }
+          }
+        },
+        "long_thread_pickup": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["thread_id", "first_appearance"],
+            "properties": {
+              "thread_id": { "type": "string" },
+              "first_appearance": { "type": "string" },
+              "pickup_points": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        },
+        "collapse_threshold": {
+          "type": "object",
+          "properties": {
+            "type": { "type": "string", "enum": ["BURST", "ACCUMULATED", "INFILTRATIVE"] },
+            "trigger_chain": { "type": "string" }
+          }
+        }
+      }
+    }
+  }
+}

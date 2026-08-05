@@ -26,6 +26,8 @@
         <mybatis-plus.version>3.5.9</mybatis-plus.version>
         <jjwt.version>0.12.6</jjwt.version>
         <hutool.version>5.8.32</hutool.version>
+        <!-- P4 D-9：ajv JSON Schema 校验（外部契约层） -->
+        <json-schema-validator.version>1.5.0</json-schema-validator.version>
         <testcontainers.version>1.20.4</testcontainers.version>
     </properties>
 
@@ -92,6 +94,13 @@
             <artifactId>jjwt-jackson</artifactId>
             <version>${jjwt.version}</version>
             <scope>runtime</scope>
+        </dependency>
+
+        <!-- P4 D-9：ajv JSON Schema 严格校验（外部契约层：AI 输出、Skill vars 等） -->
+        <dependency>
+            <groupId>com.networknt</groupId>
+            <artifactId>json-schema-validator</artifactId>
+            <version>${json-schema-validator.version}</version>
         </dependency>
 
         <!-- 工具 -->
