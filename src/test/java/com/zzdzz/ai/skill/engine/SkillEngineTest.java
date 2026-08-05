@@ -5,6 +5,8 @@ import com.zzdzz.ai.llm.client.LlmClient;
 import com.zzdzz.ai.llm.client.ProviderEndpoint;
 import com.zzdzz.ai.llm.model.LlmChatRequest;
 import com.zzdzz.ai.llm.model.LlmChatResult;
+import com.zzdzz.ai.llm.model.LlmStreamCancellable;
+import com.zzdzz.ai.llm.model.LlmStreamDelta;
 import com.zzdzz.ai.llm.router.ModelRouter;
 import com.zzdzz.ai.persistence.entity.AiModelConfigDO;
 import com.zzdzz.ai.persistence.entity.AiProviderConfigDO;
@@ -243,5 +245,117 @@ class SkillEngineTest {
         assertThat(ep.getApiKey()).isEqualTo("test-key");
         assertThat(ep.getBaseUrl()).isEqualTo("https://api.openai.com/v1");
         assertThat(ep.getModelCode()).isEqualTo("gpt-4o-mini");
+    }
+
+    // ============================================================
+    // P4 D-14 / D-15: invokeStreamed 流式入口测试
+    // ============================================================
+
+    @Test
+    @DisplayName("[streamed] 正常路径：onDelta 多次 + onComplete 一次（最终 content + token 数）")
+    void streamedHappyPath() {
+        SkillRegistry reg = mock(SkillRegistry.class);
+        when(reg.getRequired("novel.outline")).thenReturn(def());
+        LlmClient llm = mock(LlmClient.class);
+        when(llm.streamChat(any(), any(), any())).thenAnswer(inv -> {
+            java.util.function.Consumer<LlmStreamDelta> consumer = inv.getArgument(2);
+            consumer.accept(LlmStreamDelta.builder()
+                    .type(LlmStreamDelta.Type.DELTA).text("你").accumulated("你").build());
+            consumer.accept(LlmStreamDelta.builder()
+                    .type(LlmStreamDelta.Type.DELTA).text("好").accumulated("你好").build());
+            consumer.accept(LlmStreamDelta.builder()
+                    .type(LlmStreamDelta.Type.COMPLETE)
+                    .text("").accumulated("你好")
+                    .finishReason("stop")
+                    .promptTokens(50).completionTokens(20)
+                    .build());
+            return mock(LlmStreamCancellable.class);
+        });
+
+        java.util.List<String> deltas = new java.util.ArrayList<>();
+        java.util.concurrent.atomic.AtomicReference<String> complete = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicReference<String> error = new java.util.concurrent.atomic.AtomicReference<>();
+
+        engine(reg, router(), llm).invokeStreamed(req("hello"), new SkillStreamObserver() {
+            @Override public void onDelta(String text, String accumulated) { deltas.add(text); }
+            @Override public void onComplete(String finalContent, int p, int c) { complete.set(finalContent); }
+            @Override public void onError(String message) { error.set(message); }
+        });
+
+        assertThat(deltas).containsExactly("你", "好");
+        assertThat(complete.get()).isEqualTo("你好");
+        assertThat(error.get()).isNull();
+    }
+
+    @Test
+    @DisplayName("[streamed] LLM 报 ERROR：observer.onError 收到错误信息")
+    void streamedErrorPath() {
+        SkillRegistry reg = mock(SkillRegistry.class);
+        when(reg.getRequired("novel.outline")).thenReturn(def());
+        LlmClient llm = mock(LlmClient.class);
+        when(llm.streamChat(any(), any(), any())).thenAnswer(inv -> {
+            java.util.function.Consumer<LlmStreamDelta> consumer = inv.getArgument(2);
+            consumer.accept(LlmStreamDelta.builder()
+                    .type(LlmStreamDelta.Type.ERROR)
+                    .text("LLM 流式网络异常").accumulated("").build());
+            return mock(LlmStreamCancellable.class);
+        });
+
+        java.util.concurrent.atomic.AtomicReference<String> error = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicReference<String> complete = new java.util.concurrent.atomic.AtomicReference<>();
+
+        engine(reg, router(), llm).invokeStreamed(req("x"), new SkillStreamObserver() {
+            @Override public void onDelta(String text, String accumulated) {}
+            @Override public void onComplete(String finalContent, int p, int c) { complete.set(finalContent); }
+            @Override public void onError(String message) { error.set(message); }
+        });
+
+        assertThat(error.get()).isEqualTo("LLM 流式网络异常");
+        assertThat(complete.get()).isNull();
+    }
+
+    @Test
+    @DisplayName("[streamed] Skill 不存在：observer.onError 收到 SKILL_NOT_FOUND 提示")
+    void streamedSkillNotFound() {
+        SkillRegistry reg = mock(SkillRegistry.class);
+        when(reg.getRequired("non.existent"))
+                .thenThrow(new com.zzdzz.common.exception.BizException(
+                        com.zzdzz.common.result.ResultCode.AI_SKILL_NOT_FOUND, "Skill not found"));
+        LlmClient llm = mock(LlmClient.class);
+
+        java.util.concurrent.atomic.AtomicReference<String> error = new java.util.concurrent.atomic.AtomicReference<>();
+        engine(reg, router(), llm).invokeStreamed(
+                com.zzdzz.ai.skill.model.SkillRequest.builder().skillCode("non.existent").userInput("x").build(),
+                new SkillStreamObserver() {
+                    @Override public void onDelta(String text, String accumulated) {}
+                    @Override public void onComplete(String finalContent, int p, int c) {}
+                    @Override public void onError(String message) { error.set(message); }
+                });
+
+        assertThat(error.get()).contains("AI 业务异常").contains("Skill not found");
+        verify(llm, never()).streamChat(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("[streamed] invokeStreamed 强制设置 stream=true（即使 req.stream=false）")
+    void streamedForcesStreamTrue() {
+        SkillRegistry reg = mock(SkillRegistry.class);
+        when(reg.getRequired("novel.outline")).thenReturn(def());
+        LlmClient llm = mock(LlmClient.class);
+        when(llm.streamChat(any(), any(), any())).thenReturn(mock(LlmStreamCancellable.class));
+
+        com.zzdzz.ai.skill.model.SkillRequest req = com.zzdzz.ai.skill.model.SkillRequest.builder()
+                .skillCode("novel.outline").userInput("hi").build();
+
+        engine(reg, router(), llm).invokeStreamed(req, new SkillStreamObserver() {
+            @Override public void onDelta(String text, String accumulated) {}
+            @Override public void onComplete(String finalContent, int p, int c) {}
+            @Override public void onError(String message) {}
+        });
+
+        ArgumentCaptor<com.zzdzz.ai.llm.model.LlmChatRequest> cap =
+                ArgumentCaptor.forClass(com.zzdzz.ai.llm.model.LlmChatRequest.class);
+        verify(llm).streamChat(cap.capture(), any(), any());
+        assertThat(cap.getValue().isStream()).isTrue();
     }
 }
