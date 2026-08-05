@@ -4,8 +4,10 @@ import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.zzdzz.auth.client.persistence.entity.ClientRolePermissionDO;
 import com.zzdzz.auth.shared.dto.RolePermissionRow;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
+import java.util.Collection;
 import java.util.List;
 
 @Mapper
@@ -26,4 +28,20 @@ public interface ClientRolePermissionMapper extends BaseMapper<ClientRolePermiss
                AND p.status   = 1
             """)
     List<RolePermissionRow> selectActiveRolePermissions();
+
+    /**
+     * 按 role_id 列表查所有 permission_id（去重）。
+     */
+    @Select("""
+            <script>
+            SELECT DISTINCT permission_id
+              FROM sys_client_role_permission
+             WHERE deleted = 0
+               AND role_id IN
+               <foreach collection='roleIds' item='rid' open='(' separator=',' close=')'>
+                   #{rid}
+               </foreach>
+            </script>
+            """)
+    List<Long> selectPermissionIdsByRoleIds(@Param("roleIds") Collection<Long> roleIds);
 }
