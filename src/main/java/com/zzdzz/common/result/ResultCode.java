@@ -147,6 +147,13 @@ public enum ResultCode {
     NOVEL_CHARACTER_INCOMPLETE(6304, "角色设定未填写完整，无法生成章节"),
 
     // ============================================================
+    // 66xx 4 层人设结构校验（P4-now 2026-08-02 新增，详见
+    //   docs/plans/p4-character-template-design.md §6 + §8
+    //   CharacterProfileValidator 硬校验错误码）
+    // ============================================================
+    NOVEL_CHARACTER_PROFILE_INVALID(6601, "角色卡结构不符合 4 层模板规范"),
+
+    // ============================================================
     // 64xx 工作流业务（P3-now 2026-07-31 新增，详见 init-300-workflow-tables.sql）
     //   65xx 留给后续 DAG/子工作流阶段
     //   67xx 导出业务（P3-now 2026-07-31 新增）

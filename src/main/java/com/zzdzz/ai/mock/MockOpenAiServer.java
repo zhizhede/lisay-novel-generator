@@ -128,7 +128,8 @@ public class MockOpenAiServer {
             if ("POST".equalsIgnoreCase(method) && path.startsWith("/v1/chat/completions")) {
                 String reqBody = body.toString();
                 String userMsg = extractUserMessage(reqBody);
-                String content = generateContent(userMsg);
+                // P4 D-11: 整个 body 里也包含 system prompt 的 layer 关键词
+                String content = generateContent(userMsg, reqBody);
                 String respJson = buildChatResponse(reqBody, content);
                 sendResponse(client, 200, "application/json", respJson);
             } else {
@@ -151,8 +152,26 @@ public class MockOpenAiServer {
         return "";
     }
 
-    private String generateContent(String userMsg) {
+    private String generateContent(String userMsg, String fullBody) {
         String lower = userMsg.toLowerCase();
+        // ========== P4 D-11 5 层角色卡生成 ==========
+        // 同时检查 user message 和 fullBody（包含 system prompt 的 layer 关键词）
+        if (userMsg.contains("EXTERNAL IMPRESSION") || fullBody.contains("EXTERNAL IMPRESSION") || userMsg.contains("external_impression")) {
+            return "{\"external_impression\":{\"general\":\"元气活泼的阳光跑步少年\",\"multi_view\":[\"温暖活力\",\"偶尔冒失\",\"冒失但坚定\"],\"limit\":\"不允许突然深沉算计，不允许偏离核心温暖\"}}";
+        }
+        if (userMsg.contains("INNER CORE") || fullBody.contains("INNER CORE") || userMsg.contains("inner_core")) {
+            return "{\"inner_core\":{\"fear\":\"被同伴抛弃\",\"desire\":\"维系稳定羁绊并守护弟弟\",\"self_logic\":\"通过持续输出活力证明自己的位置\",\"limit\":\"内核完全锁定，不允许大幅偏离自我认同根基\"}}";
+        }
+        if (userMsg.contains("BEHAVIOR RULES") || fullBody.contains("BEHAVIOR RULES") || userMsg.contains("behavior_rules")) {
+            return "{\"behavior_rules\":{\"normal\":\"主动活跃气氛并照顾弟弟\",\"trigger_condition\":\"感受到被抛弃信号或拖累团队的自我暗示\",\"trigger_performance\":\"沉默卡顿，停止主动行为\",\"reset_condition\":\"同伴明确肯定或具体任务\",\"external_state\":\"受伤状态下强行运动\"}}";
+        }
+        if (userMsg.contains("DETAIL POOL") || fullBody.contains("DETAIL POOL") || userMsg.contains("detail_pool")) {
+            return "{\"detail_pool\":{\"must_have\":[\"面包狂热\",\"的说口癖\",\"跑步训练习惯\"],\"casual\":[\"喜欢早起\",\"会做早餐\"],\"limit\":\"不杜撰极端私密设定，不破坏原作羁绊结构\"},\"writing_prohibitions\":[\"禁止突然深沉算计\",\"禁止彻底黑化\",\"禁止脸谱化单纯阳光\",\"禁止过度揭示内心\",\"禁止一次性彻底放下\"],\"constraint_summary\":\"5 条禁令覆盖过度揭示与过度颠覆\"}";
+        }
+        if (userMsg.contains("ACCEPTANCE CRITERIA") || fullBody.contains("ACCEPTANCE CRITERIA") || userMsg.contains("acceptance_criteria")) {
+            return "{\"acceptance_criteria\":{\"pass\":[\"在不同角色视角下呈现一致的阳光特质\",\"行为可从守护弟弟与维系羁绊的内核推导\"],\"fail\":[\"出现深沉算计场面\",\"突然黑化或彻底放下\",\"脸谱化为单纯的搞笑角色\",\"过度揭示内心独白\"]}}";
+        }
+        // ========== 原 Mock 对话 ==========
         if (userMsg.contains("你好") || lower.contains("hi") || lower.contains("hello")) {
             return "你好！我是 Mock OpenAI 服务器（监听 9999 端口）。\n\n"
                     + "**我能帮你测试**：\n"
