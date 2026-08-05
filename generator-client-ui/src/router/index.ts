@@ -61,6 +61,13 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/About.vue'),
     meta: { title: '关于', icon: 'InfoFilled', requiresAuth: true },
   },
+  // P4 角色档案 SSE 流式生成
+  {
+    path: '/character-profile',
+    name: 'CharacterProfile',
+    component: () => import('@/views/CharacterProfile.vue'),
+    meta: { title: '角色档案生成 (P4 SSE)', icon: 'User', requiresAuth: true },
+  },
   // 兜底：未知路径重定向到首页（让路由守卫处理登录态）
   {
     path: '/:pathMatch(.*)*',
