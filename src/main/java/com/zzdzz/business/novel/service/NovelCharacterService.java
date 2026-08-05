@@ -1,41 +1,40 @@
 package com.zzdzz.business.novel.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.zzdzz.business.novel.api.dto.CharacterProfile;
 import com.zzdzz.business.novel.api.dto.NovelCharacterQueryDTO;
 import com.zzdzz.business.novel.api.form.NovelCharacterCreateFormReq;
 import com.zzdzz.business.novel.api.form.NovelCharacterUpdateFormReq;
 import com.zzdzz.business.novel.api.vo.NovelCharacterDetailVO;
 import com.zzdzz.business.novel.api.vo.NovelCharacterListVO;
-import com.zzdzz.business.novel.audit.AuditEvent;
-import com.zzdzz.business.novel.audit.EntityType;
-import com.zzdzz.business.novel.common.NovelConstants;
+import com.zzdzz.business.novel.common.CharacterProfileValidator;
 import com.zzdzz.business.novel.persistence.entity.NovelCharacterDO;
 import com.zzdzz.business.novel.persistence.mapper.NovelCharacterMapper;
-import com.zzdzz.business.novel.persistence.mapper.NovelProjectMapper;
 import com.zzdzz.common.api.vo.PageResp;
 import com.zzdzz.common.exception.BizException;
 import com.zzdzz.common.result.ResultCode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.stream.Collectors;
 
 /**
- * 角色 Service（业务侧 §3 ③，纯 CRUD，不调 AI）。
+ * 角色 Service（业务侧 §3 ③ · P4 4 层结构化）。
  *
- * <p>角色状态机：
- * <pre>
- *   0=草稿       1=激活       2=生成中
- *   3=已校对     5=生成失败
- * </pre>
+ * <p>P4 增强：4 层人设结构编解码（CharacterProfile ↔ JSONB 字符串）
+ * + 写入前调用 {@link CharacterProfileValidator} 硬校验（修复 T-2 写作禁令 5-6 条）。
  *
- * <p>按 §3.2.4 红线，Service 出参只允许 VO/DetailDTO/QueryDTO，不暴露 DO。
+ * <p>兼容 AdminNovelCharacterController 接口（{@code list(NovelCharacterQueryDTO)}）。
  *
- * @author novel-generator
- * @since P3 Day 3.5 (2026-08-01)
+ * @author P4-novel-team
  */
 @Slf4j
 @Service
@@ -43,166 +42,142 @@ import java.util.List;
 public class NovelCharacterService {
 
     private final NovelCharacterMapper characterMapper;
-    private final NovelProjectMapper projectMapper;
+    private final ObjectMapper objectMapper;
 
-    // ==================== 查询 ====================
-
+    /**
+     * 分页列表查询（兼容 AdminNovelCharacterController）。
+     */
     public PageResp<NovelCharacterListVO> list(NovelCharacterQueryDTO query) {
-        long current = query.getCurrent() == null || query.getCurrent() < 1 ? 1L : query.getCurrent();
-        long size = query.getSize() == null || query.getSize() < 1 ? 20L : Math.min(query.getSize(), 100L);
+        Long current = query.getCurrent() == null ? 1L : query.getCurrent();
+        Long size = query.getSize() == null ? 20L : query.getSize();
         Page<NovelCharacterDO> page = new Page<>(current, size);
-        LambdaQueryWrapper<NovelCharacterDO> w = new LambdaQueryWrapper<NovelCharacterDO>()
-                .orderByDesc(NovelCharacterDO::getCreateTime);
+        LambdaQueryWrapper<NovelCharacterDO> wrapper = new LambdaQueryWrapper<>();
         if (query.getProjectId() != null) {
-            w.eq(NovelCharacterDO::getProjectId, query.getProjectId());
+            wrapper.eq(NovelCharacterDO::getProjectId, query.getProjectId());
         }
         if (query.getCharacterType() != null) {
-            w.eq(NovelCharacterDO::getCharacterType, query.getCharacterType());
+            wrapper.eq(NovelCharacterDO::getCharacterType, query.getCharacterType());
         }
         if (query.getStatus() != null) {
-            w.eq(NovelCharacterDO::getStatus, query.getStatus());
+            wrapper.eq(NovelCharacterDO::getStatus, query.getStatus());
         }
         if (query.getKeyword() != null && !query.getKeyword().isBlank()) {
-            String kw = query.getKeyword().trim();
-            w.and(q -> q.like(NovelCharacterDO::getName, kw).or().like(NovelCharacterDO::getNickname, kw));
+            wrapper.like(NovelCharacterDO::getName, query.getKeyword());
         }
-        Page<NovelCharacterDO> res = characterMapper.selectPage(page, w);
-        List<NovelCharacterListVO> records = res.getRecords().stream().map(this::toListVO).toList();
+        wrapper.orderByAsc(NovelCharacterDO::getCharacterType)
+                .orderByDesc(NovelCharacterDO::getUpdateTime);
+        IPage<NovelCharacterDO> result = characterMapper.selectPage(page, wrapper);
+        List<NovelCharacterListVO> records = result.getRecords().stream()
+            .map(this::toListVO)
+            .collect(Collectors.toList());
         return PageResp.<NovelCharacterListVO>builder()
-                .records(records)
-                .total(res.getTotal())
-                .current(res.getCurrent())
-                .size(res.getSize())
-                .build();
+            .records(records)
+            .total(result.getTotal())
+            .current(current)
+            .size(size)
+            .build();
     }
 
+    /**
+     * 详情查询（含 4 层结构 CharacterProfile 反序列化）。
+     */
     public NovelCharacterDetailVO get(Long id) {
-        return toDetailVO(loadOrThrow(id));
-    }
-
-    private NovelCharacterDO loadOrThrow(Long id) {
         NovelCharacterDO entity = characterMapper.selectById(id);
         if (entity == null) {
-            throw new BizException(ResultCode.NOVEL_CHARACTER_NOT_FOUND, "id=" + id);
+            throw new BizException(ResultCode.NOVEL_CHARACTER_NOT_FOUND);
         }
-        return entity;
+        NovelCharacterDetailVO vo = toDetailVO(entity);
+        if (entity.getCharacterProfile() != null && !entity.getCharacterProfile().isBlank()) {
+            try {
+                CharacterProfile profile = objectMapper.readValue(entity.getCharacterProfile(), CharacterProfile.class);
+                vo.setProfile(profile);
+            } catch (JsonProcessingException e) {
+                log.warn("Character profile JSON 反序列化失败 id={}, err={}", id, e.getMessage());
+            }
+        }
+        return vo;
     }
 
-    // ==================== 创建 ====================
-
+    /**
+     * 创建角色（含 4 层结构校验）。
+     */
     @Transactional
-    @AuditEvent(
-        eventType = NovelConstants.EVENT_CHARACTER_CREATED,
-        entityType = EntityType.NOVEL_CHARACTER,
-        entityIdSpel = "#result",
-        projectIdSpel = "#result",
-        remark = "'创建角色: ' + #form.name"
-    )
     public Long create(NovelCharacterCreateFormReq form) {
-        // 项目存在性校验（避免孤儿角色）
-        if (projectMapper.selectById(form.getProjectId()) == null) {
-            throw new BizException(ResultCode.NOVEL_PROJECT_NOT_FOUND, "projectId=" + form.getProjectId());
-        }
         NovelCharacterDO entity = new NovelCharacterDO();
-        entity.setProjectId(form.getProjectId());
-        entity.setName(form.getName());
-        entity.setNickname(form.getNickname());
-        entity.setCharacterType(form.getCharacterType());
-        entity.setAppearance(form.getAppearance());
-        entity.setPersonality(form.getPersonality());
-        entity.setSpeechStyle(form.getSpeechStyle());
-        entity.setBackground(form.getBackground());
-        entity.setMotivation(form.getMotivation());
-        entity.setArcSummary(form.getArcSummary());
-        entity.setIsAlive((short) 1);  // 默认存活
-        entity.setStatus(NovelConstants.STATUS_DRAFT);
+        BeanUtils.copyProperties(form, entity);
+        if (form.getProjectId() != null) { entity.setProjectId(Long.parseLong(form.getProjectId())); }
+        entity.setId(null);
+        if (entity.getStatus() == null) {
+            entity.setStatus((short) 0);
+        }
+        // P4 4 层结构校验与序列化
+        if (form.getProfile() != null) {
+            CharacterProfileValidator.validate(form.getProfile());
+            entity.setCharacterProfile(toJson(form.getProfile()));
+        }
         characterMapper.insert(entity);
         return entity.getId();
     }
 
-    // ==================== 更新 ====================
-
+    /**
+     * 更新角色（含 4 层结构校验）。
+     */
     @Transactional
-    @AuditEvent(
-        eventType = NovelConstants.EVENT_CHARACTER_UPDATED,
-        entityType = EntityType.NOVEL_CHARACTER,
-        entityIdSpel = "#id",
-        projectIdSpel = "#id",
-        remark = "'更新角色 id=' + #id"
-    )
     public void update(Long id, NovelCharacterUpdateFormReq form) {
-        NovelCharacterDO entity = loadOrThrow(id);
-        if (form.getName() != null) entity.setName(form.getName());
-        if (form.getNickname() != null) entity.setNickname(form.getNickname());
-        if (form.getCharacterType() != null) entity.setCharacterType(form.getCharacterType());
-        if (form.getAppearance() != null) entity.setAppearance(form.getAppearance());
-        if (form.getPersonality() != null) entity.setPersonality(form.getPersonality());
-        if (form.getSpeechStyle() != null) entity.setSpeechStyle(form.getSpeechStyle());
-        if (form.getBackground() != null) entity.setBackground(form.getBackground());
-        if (form.getMotivation() != null) entity.setMotivation(form.getMotivation());
-        if (form.getArcSummary() != null) entity.setArcSummary(form.getArcSummary());
-        if (form.getIsAlive() != null) entity.setIsAlive(form.getIsAlive());
-        if (form.getDeathChapterId() != null) entity.setDeathChapterId(form.getDeathChapterId());
-        if (form.getStatus() != null) entity.setStatus(form.getStatus());
-        int affected = characterMapper.updateById(entity);
-        if (affected == 0) {
-            throw new BizException(ResultCode.INTERNAL_ERROR, "更新失败（可能版本冲突或已删除）");
+        NovelCharacterDO entity = characterMapper.selectById(id);
+        if (entity == null) {
+            throw new BizException(ResultCode.NOVEL_CHARACTER_NOT_FOUND);
         }
+        BeanUtils.copyProperties(form, entity, "id");
+        if (form.getProfile() != null) {
+            CharacterProfileValidator.validate(form.getProfile());
+            entity.setCharacterProfile(toJson(form.getProfile()));
+        }
+        characterMapper.updateById(entity);
     }
 
-    // ==================== 删除 ====================
-
+    /**
+     * 删除角色（软删除）。
+     */
     @Transactional
-    @AuditEvent(
-        eventType = NovelConstants.EVENT_CHARACTER_DELETED,
-        entityType = EntityType.NOVEL_CHARACTER,
-        entityIdSpel = "#id",
-        projectIdSpel = "#id",
-        remark = "'软删除角色 id=' + #id"
-    )
     public void delete(Long id) {
-        loadOrThrow(id);
-        int affected = characterMapper.deleteById(id);
-        if (affected == 0) {
-            throw new BizException(ResultCode.INTERNAL_ERROR, "删除失败");
+        NovelCharacterDO entity = characterMapper.selectById(id);
+        if (entity == null) {
+            throw new BizException(ResultCode.NOVEL_CHARACTER_NOT_FOUND);
         }
+        characterMapper.deleteById(id);
     }
 
-    // ==================== DO → VO 投影 ====================
-
-    private NovelCharacterListVO toListVO(NovelCharacterDO e) {
-        return NovelCharacterListVO.builder()
-                .id(e.getId())
-                .projectId(e.getProjectId())
-                .name(e.getName())
-                .nickname(e.getNickname())
-                .characterType(e.getCharacterType())
-                .status(e.getStatus())
-                .createTime(e.getCreateTime())
-                .updateTime(e.getUpdateTime())
-                .build();
+    /**
+     * 按项目查询所有角色（用于章节生成的上下文组装）。
+     */
+    public List<NovelCharacterListVO> listByProject(Long projectId) {
+        List<NovelCharacterDO> list = characterMapper.selectList(
+            new LambdaQueryWrapper<NovelCharacterDO>()
+                .eq(NovelCharacterDO::getProjectId, projectId)
+                .orderByAsc(NovelCharacterDO::getCharacterType)
+                .orderByDesc(NovelCharacterDO::getUpdateTime));
+        return list.stream().map(this::toListVO).collect(Collectors.toList());
     }
 
-    private NovelCharacterDetailVO toDetailVO(NovelCharacterDO e) {
-        return NovelCharacterDetailVO.builder()
-                .id(e.getId())
-                .projectId(e.getProjectId())
-                .name(e.getName())
-                .nickname(e.getNickname())
-                .characterType(e.getCharacterType())
-                .appearance(e.getAppearance())
-                .personality(e.getPersonality())
-                .speechStyle(e.getSpeechStyle())
-                .background(e.getBackground())
-                .motivation(e.getMotivation())
-                .arcSummary(e.getArcSummary())
-                .isAlive(e.getIsAlive())
-                .deathChapterId(e.getDeathChapterId())
-                .status(e.getStatus())
-                .createdBy(e.getCreatedBy())
-                .updatedBy(e.getUpdatedBy())
-                .createTime(e.getCreateTime())
-                .updateTime(e.getUpdateTime())
-                .build();
+    private NovelCharacterListVO toListVO(NovelCharacterDO entity) {
+        NovelCharacterListVO vo = new NovelCharacterListVO();
+        BeanUtils.copyProperties(entity, vo);
+        return vo;
+    }
+
+    private NovelCharacterDetailVO toDetailVO(NovelCharacterDO entity) {
+        NovelCharacterDetailVO vo = new NovelCharacterDetailVO();
+        BeanUtils.copyProperties(entity, vo);
+        return vo;
+    }
+
+    private String toJson(CharacterProfile profile) {
+        try {
+            return objectMapper.writeValueAsString(profile);
+        } catch (JsonProcessingException e) {
+            throw new BizException(ResultCode.NOVEL_CHARACTER_PROFILE_INVALID,
+                "4 层结构 JSON 序列化失败: " + e.getMessage());
+        }
     }
 }

@@ -78,8 +78,8 @@ public class NovelChapterGenerationService extends AbstractGenerationService<Nov
 
     @Override
     protected String getSkillCode() {
-        // P3 Day 3: DB 已 seed novel.chapter skill（prompt 用 vars 上下文）
-        return "novel.chapter";
+        // P4: 与 NovelConstants.SKILL_CHAPTER_GEN 对齐（init-90 seed 已更新）
+        return NovelConstants.SKILL_CHAPTER_GEN;
     }
 
     @Override
@@ -224,8 +224,16 @@ public class NovelChapterGenerationService extends AbstractGenerationService<Nov
         vars.put("emotionArc", ctx.getEmotionArc());
         vars.put("keyScenes", ctx.getKeyScenes());
         vars.put("povCharacterName", ctx.getPovCharacterName());
-        vars.put("characters", ctx.getCharacters());
+        // P4 SPI L1: 4 层结构（替换旧 characters 字段）
+        vars.put("activeCharacterProfiles", ctx.getActiveCharacterProfiles());
+        // P4 SPI L2: 前 N 章摘要 + 前章末尾
+        vars.put("previousChapterSummaries", ctx.getPreviousChapterSummaries());
         vars.put("previousChapterEnding", ctx.getPreviousChapterEnding());
+        // P4 SPI L3: 全文宏观
+        vars.put("macroContext", ctx.getMacroContext());
+        // P4 D-6: 写作禁令硬约束
+        vars.put("writingProhibitions", ctx.getWritingProhibitions());
+        vars.put("prohibitionCount", String.valueOf(ctx.getProhibitionCount()));
         vars.put("userInput", ctx.getUserInput());
         vars.put("wordCountTarget", String.valueOf(ctx.getWordCountTarget()));
         vars.put("wordCountMin", String.valueOf(ctx.getWordCountMin()));

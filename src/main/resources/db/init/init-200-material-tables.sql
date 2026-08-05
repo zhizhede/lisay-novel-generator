@@ -179,12 +179,8 @@ CREATE TABLE IF NOT EXISTS material_tag (
 COMMENT ON TABLE material_tag IS '素材标签';
 COMMENT ON COLUMN material_tag.scope_type IS '0=GLOBAL 系统标签 1=PROJECT 项目标签 2=PRIVATE 用户私有标签';
 
-CREATE UNIQUE INDEX IF NOT EXISTS uk_material_tag_scope_owner_code
-    ON material_tag(scope_type, COALESCE(owner_user_id := created_by, 0), code)
-    WHERE deleted = 0;
--- 注：上面 owner_user_id := created_by 是 PG 行表达式技巧，COALESCE 处理 NULL
--- 实际我们用简化版：
-
+-- 注：原写法 owner_user_id := created_by 是无效 PG 语法（P4 2026-08-02 修复）
+-- 直接使用简化版（DROP 防止重跑时残留脏 index）
 DROP INDEX IF EXISTS uk_material_tag_scope_owner_code;
 CREATE UNIQUE INDEX IF NOT EXISTS uk_material_tag_scope_owner_code
     ON material_tag(scope_type, COALESCE(created_by, 0), code)

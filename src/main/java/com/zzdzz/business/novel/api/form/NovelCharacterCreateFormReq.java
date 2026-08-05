@@ -1,54 +1,57 @@
 package com.zzdzz.business.novel.api.form;
 
-import jakarta.validation.constraints.Max;
-import jakarta.validation.constraints.Min;
+import com.zzdzz.business.novel.api.dto.CharacterProfile;
+import lombok.Data;
+
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
-import lombok.Data;
-
-import java.io.Serializable;
 
 /**
- * 创建角色表单。
- *
- * <p>按 §3.6 强约束，FormReq 必须用 {@code @Data + @Valid} 可变。
- *
- * @author novel-generator
- * @since P3 Day 3.5 (2026-08-01)
+ * 创建角色请求表单（P4 · 含 4 层人设结构）。
  */
 @Data
-public class NovelCharacterCreateFormReq implements Serializable {
+public class NovelCharacterCreateFormReq {
 
-    @NotNull
-    private Long projectId;
+    /** 所属项目 ID */
+    @NotNull(message = "projectId 必填")
+    String projectId;
 
-    @NotBlank
+    /** 角色名 */
+    @NotBlank(message = "角色名不能为空")
+    @Size(max = 64)
+    String name;
+
+    /** 昵称 / 别名 */
     @Size(max = 128)
-    private String name;
+    String nickname;
 
-    @Size(max = 256)
-    private String nickname;
+    /** 角色类型（1=主角 2=配角 3=反派 4=工具人） */
+    @NotNull(message = "characterType 必填")
+    Short characterType;
 
-    @NotNull
-    @Min(1) @Max(4)
-    private Short characterType;
+    /** 外貌描述（兼容旧字段） */
+    String appearance;
 
-    @Size(max = 2048)
-    private String appearance;
+    /** 性格描述（兼容旧字段） */
+    String personality;
 
-    @Size(max = 2048)
-    private String personality;
+    /** 说话方式（兼容旧字段） */
+    String speechStyle;
 
-    @Size(max = 1024)
-    private String speechStyle;
+    /** 背景故事（兼容旧字段） */
+    String background;
 
-    @Size(max = 4096)
-    private String background;
+    /** 角色动机（兼容旧字段） */
+    String motivation;
 
-    @Size(max = 1024)
-    private String motivation;
+    /** 成长弧线摘要（兼容旧字段） */
+    String arcSummary;
 
-    @Size(max = 2048)
-    private String arcSummary;
+    /**
+     * P4 4 层人设结构（可选；为空时跳过 4 层校验）。
+     * <p>完整填写时由 {@link com.zzdzz.business.novel.common.CharacterProfileValidator} 硬校验
+     * （写作禁令 5-6 条 + 演化时间表联动 + 模板级别与字段对齐）。
+     */
+    CharacterProfile profile;
 }

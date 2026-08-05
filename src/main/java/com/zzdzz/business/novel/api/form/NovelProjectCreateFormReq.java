@@ -1,43 +1,41 @@
 package com.zzdzz.business.novel.api.form;
 
-import jakarta.validation.constraints.Min;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Pattern;
-import jakarta.validation.constraints.Size;
 import lombok.Data;
 
-import java.io.Serializable;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 
 /**
- * 创建小说项目表单。
+ * 创建项目请求表单。
  *
- * <p>code 是业务主键（人工设置），由 partial unique index 保证唯一性（DB 层约束）。
- *
- * <p>按 §3.6 强约束，FormReq 必须用 {@code @Data + @Valid} 可变。
+ * <p>按 §3.2.4 强约束，FormReq 用 {@code @Data + @Valid} 可变。
  */
 @Data
-public class NovelProjectCreateFormReq implements Serializable {
+public class NovelProjectCreateFormReq {
 
-    @NotBlank
+    /** 项目代码（项目内唯一） */
+    @NotBlank(message = "项目代码不能为空")
     @Size(max = 64)
-    @Pattern(regexp = "^[a-zA-Z0-9_-]+$", message = "code 仅允许字母数字下划线连字符")
-    private String code;
+    String code;
 
-    @NotBlank
-    @Size(max = 256)
-    private String title;
+    /** 项目标题 */
+    @NotBlank(message = "项目标题不能为空")
+    @Size(max = 128)
+    String title;
 
-    @Size(max = 32)
-    private String genre;
+    /** 题材：玄幻/都市/科幻/历史/古风/西幻/悬疑 */
+    @NotBlank(message = "题材不能为空")
+    String genre;
 
-    private Long styleGuideId;
+    /** 风格指南 ID（关联 ai_skill_definition） */
+    Long styleGuideId;
 
-    @Min(value = 1, message = "targetChapterCount 必须 >= 1")
-    private Integer targetChapterCount;
+    /** 目标章节数 */
+    Integer targetChapterCount;
 
-    @Min(value = 1, message = "targetWordCount 必须 >= 1")
-    private Integer targetWordCount;
+    /** 目标总字数 */
+    Integer targetWordCount;
 
-    @Size(max = 4096)
-    private String description;
+    /** 项目描述 */
+    String description;
 }

@@ -273,7 +273,10 @@ public class NovelChapterOutlineGenerationService
         vars.put("chapterNo", String.valueOf(ctx.getChapterNo()));
         vars.put("chapterTitle", ctx.getChapterTitle());
         vars.put("previousChapterSummary", ctx.getPreviousChapterSummary());
-        vars.put("characters", ctx.getCharacters());
+        // P4 SPI L1: 4 层结构（替换旧 characters 字段）
+        vars.put("activeCharacterProfiles", ctx.getActiveCharacterProfiles());
+        // P4 SPI L3: 全文宏观
+        vars.put("macroContext", ctx.getMacroContext());
         vars.put("userInput", ctx.getUserInput());
         vars.put("wordCountTarget", String.valueOf(ctx.getWordCountTarget()));
         return vars;

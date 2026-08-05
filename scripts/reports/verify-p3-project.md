@@ -1,6 +1,6 @@
 # P3 Module Test Report - project
 
-> Generated: 2026-08-02 05:18:33
+> Generated: 2026-08-02 06:20:21
 > Module: project CRUD (P3 Day 3.5 / Option C)
 > Total: 40  Passed: 40  Failed: 0  PassRate: 100%
 
@@ -96,8 +96,8 @@
 
 ## Database State
 
-- novel_project: [OK] (actual=8 rows, noDescId soft-deleted)
-- novel_event_log: [OK] (actual=14 novel_project audit entries)
+- novel_project: [OK] (actual=3 rows, noDescId soft-deleted)
+- novel_event_log: [OK] (actual=11 novel_project audit entries)
 
 ## Key Findings
 

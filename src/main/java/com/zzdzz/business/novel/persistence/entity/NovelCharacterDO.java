@@ -64,6 +64,14 @@ public class NovelCharacterDO extends BaseAuditEntity {
     private String arcSummary;
 
     /**
+     * P4 4 层人设结构化 JSON 字符串（详见 migrate-51-novel-character-profile-jsonb.sql
+     * 与 docs/plans/p4-character-template-design.md §1.1）。
+     * <p>DB 字段类型：JSONB
+     * <p>Java 侧存序列化字符串，Service 层用 Jackson 序列化/反序列化 {@link com.zzdzz.business.novel.api.dto.CharacterProfile}
+     */
+    private String characterProfile;
+
+    /**
      * 是否存活（0=已死 1=存活）。
      * <p>一致性引擎 V2 会基于此字段 + death_chapter_id 做"已死不能出场"检查。
      */

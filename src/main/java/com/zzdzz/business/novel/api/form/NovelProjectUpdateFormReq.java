@@ -1,7 +1,8 @@
 package com.zzdzz.business.novel.api.form;
 
-import jakarta.validation.constraints.Size;
 import lombok.Data;
+
+import jakarta.validation.constraints.Size;
 
 import java.io.Serializable;
 

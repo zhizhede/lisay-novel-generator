@@ -138,7 +138,7 @@ if (-not $SkipReset) {
 # ============================================================
 $Modules = @()
 if ($Module -eq "all") {
-    $Modules = @("project", "worldview", "character", "outline", "chapter-outline", "chapter", "workflow", "export", "llm")
+    $Modules = @("project", "worldview", "character", "material", "outline", "chapter-outline", "chapter", "workflow", "export", "llm")
 } else {
     $Modules = @($Module)
 }

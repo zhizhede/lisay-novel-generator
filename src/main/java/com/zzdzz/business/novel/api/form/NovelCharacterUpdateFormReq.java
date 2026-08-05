@@ -1,52 +1,38 @@
 package com.zzdzz.business.novel.api.form;
 
-import jakarta.validation.constraints.Max;
-import jakarta.validation.constraints.Min;
-import jakarta.validation.constraints.Size;
+import com.zzdzz.business.novel.api.dto.CharacterProfile;
 import lombok.Data;
 
-import java.io.Serializable;
-
 /**
- * 更新角色表单（所有字段可选，但至少传一个）。
- *
- * @author novel-generator
- * @since P3 Day 3.5 (2026-08-01)
+ * 更新角色请求表单（P4 · 含 4 层人设结构）。
  */
 @Data
-public class NovelCharacterUpdateFormReq implements Serializable {
+public class NovelCharacterUpdateFormReq {
 
-    @Size(max = 128)
-    private String name;
+    /** 昵称 */
+    String nickname;
 
-    @Size(max = 256)
-    private String nickname;
+    /** 角色类型 */
+    Short characterType;
 
-    @Min(1) @Max(4)
-    private Short characterType;
+    /** 外貌描述（兼容旧字段） */
+    String appearance;
 
-    @Size(max = 2048)
-    private String appearance;
+    /** 性格描述（兼容旧字段） */
+    String personality;
 
-    @Size(max = 2048)
-    private String personality;
+    /** 说话方式（兼容旧字段） */
+    String speechStyle;
 
-    @Size(max = 1024)
-    private String speechStyle;
+    /** 背景故事（兼容旧字段） */
+    String background;
 
-    @Size(max = 4096)
-    private String background;
+    /** 角色动机（兼容旧字段） */
+    String motivation;
 
-    @Size(max = 1024)
-    private String motivation;
+    /** 成长弧线摘要（兼容旧字段） */
+    String arcSummary;
 
-    @Size(max = 2048)
-    private String arcSummary;
-
-    private Short isAlive;
-
-    private Long deathChapterId;
-
-    /** 角色状态：0=草稿 1=激活 2=生成中 3=已校对 5=生成失败 */
-    private Short status;
+    /** P4 4 层人设结构（可选） */
+    CharacterProfile profile;
 }
