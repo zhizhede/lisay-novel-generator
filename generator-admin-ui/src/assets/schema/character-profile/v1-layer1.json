@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://novel-generator.local/schema/character-profile/v1-layer1.json",
+  "title": "P4 Character Profile Layer 1 — external_impression",
+  "description": "P4 D-11: 每层独立的最小校验 schema。Layer 1 只要求 external_impression 字段合规。",
+  "type": "object",
+  "required": ["external_impression"],
+  "additionalProperties": true,
+  "properties": {
+    "external_impression": {
+      "type": "object",
+      "required": ["general", "multi_view", "limit"],
+      "additionalProperties": true,
+      "properties": {
+        "general": { "type": "string", "minLength": 5 },
+        "multi_view": {
+          "type": "array",
+          "minItems": 2,
+          "items": { "type": "string" }
+        },
+        "limit": { "type": "string", "minLength": 3 }
+      }
+    }
+  }
+}

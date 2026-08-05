@@ -1,4 +1,14 @@
+/**
+ * Client 端认证 API。
+ *
+ * <p>原 5 个函数（clientLogin / clientRegister / clientRefresh / clientMe / clientLogout）
+ * 保持向后兼容（P3 已用）。
+ *
+ * <p>P4 D-14 新增 6 个函数（fetchMe / fetchMyPermissions / loadAuthContext / hasPermission /
+ * getCachedPermissions / getCachedMe / clearAuthCache）用于 router 守卫 + 菜单权限过滤。
+ */
 import request from './request'
+
 
 /** 登录请求体（与后端 {@code auth.admin.api.form.LoginReq} 对齐） */
 export interface LoginBody {
@@ -39,40 +49,84 @@ export interface RefreshBody {
   refreshToken: string
 }
 
-/**
- * 客户端登录。返回 {token, refreshToken, userId, username, nickname, userType, roles}。
- *
- * <p>注：response 拦截器已统一 unwrap data，这里泛型仅作 IDE 提示用，TS 类型不会强制 narrow。
- * 详见 {@link ./request.ts}。
- */
+// ──────────── 原 P3 函数（保留） ────────────
+
 export function clientLogin(data: LoginBody) {
   return request.post<LoginResp>('/auth/login', data)
 }
 
-/**
- * 客户端注册。成功后由调用方再走一次 {@link clientLogin} 拿 token。
- */
 export function clientRegister(data: RegisterBody) {
   return request.post('/auth/register', data)
 }
 
-/**
- * 用 refresh token 换取新的 access token + refresh token。
- */
 export function clientRefresh(data: RefreshBody) {
   return request.post<LoginResp>('/auth/refresh', data)
 }
 
-/**
- * 拉取当前登录用户信息（需要 Authorization）。
- */
 export function clientMe() {
-  return request.get<UserInfoResp>('/client/me')
+  return request.get<UserInfoResp>('/me')
+}
+
+export function clientLogout() {
+  return request.post('/logout')
+}
+
+// ──────────── P4 D-14 新增：权限码拉取 + 缓存 + 守卫 helper ────────────
+
+const KEY_PERMS = 'client_permissions'
+const KEY_ME = 'client_me'
+
+export interface ClientMeVO {
+  userId: number
+  username: string
+  userType: string
+  roles: string[]
+}
+
+export function getCachedPermissions(): string[] {
+  try {
+    const raw = localStorage.getItem(KEY_PERMS)
+    if (!raw) return []
+    return JSON.parse(raw) as string[]
+  } catch { return [] }
+}
+
+export function getCachedMe(): ClientMeVO | null {
+  try {
+    const raw = localStorage.getItem(KEY_ME)
+    if (!raw) return null
+    return JSON.parse(raw) as ClientMeVO
+  } catch { return null }
+}
+
+export function clearAuthCache() {
+  localStorage.removeItem(KEY_PERMS)
+  localStorage.removeItem(KEY_ME)
+}
+
+export async function fetchMyPermissions(): Promise<string[]> {
+  const res: any = await request.get('/client/me/permissions')
+  const perms: string[] = Array.isArray(res) ? res : (res?.data ?? [])
+  localStorage.setItem(KEY_PERMS, JSON.stringify(perms))
+  return perms
 }
 
 /**
- * 登出（让 refresh token 失效）。失败也不抛错，由调用方决定如何处理。
+ * 启动时一次性拉取权限 + me（me 通过 userStore.fetchMe 拿）。
+ * @deprecated 直接调 fetchMyPermissions + userStore.fetchMe
  */
-export function clientLogout() {
-  return request.post('/client/logout')
+export async function loadAuthContext(): Promise<{ me: ClientMeVO | null; perms: string[] }> {
+  const perms = await fetchMyPermissions()
+  return { me: getCachedMe(), perms }
+}
+
+export function hasPermission(perms: string[], code: string | null | undefined): boolean {
+  if (!code) return true
+  if (perms.includes(code)) return true
+  const idx = code.lastIndexOf(':')
+  if (idx > 0) {
+    const prefix = code.substring(0, idx) + ':*'
+    if (perms.includes(prefix)) return true
+  }
+  return false
 }

@@ -1,78 +1,29 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import type { RouteRecordRaw } from 'vue-router'
-import { TOKEN_KEY } from '@/stores/user'
-
-declare module 'vue-router' {
-  interface RouteMeta {
-    /** 页面标题（浏览器标题栏） */
-    title?: string
-    /** 侧边栏菜单图标名（element-plus 图标） */
-    icon?: string
-    /**
-     * 是否跳过主 Layout（用于登录/注册等独立全屏页）。
-     * 设置后 App.vue 将不会包裹 Layout 组件。
-     */
-    withoutLayout?: boolean
-    /**
-     * 是否需要登录才能访问。
-     * - true（默认）：未登录跳转 /auth?redirect=当前路径
-     * - false：公开路由（如登录/注册）
-     */
-    requiresAuth?: boolean
-  }
-}
+import { hasPermission } from '@/api/auth'
 
 const routes: RouteRecordRaw[] = [
-  // 登录 / 注册（独立全屏页，无需登录）
-  {
-    path: '/auth',
-    name: 'Auth',
-    component: () => import('@/views/Auth.vue'),
-    meta: { title: '登录注册', withoutLayout: true, requiresAuth: false },
-  },
-  // 业务路由（默认需要登录）
-  {
-    path: '/',
-    name: 'Home',
-    component: () => import('@/views/Home.vue'),
-    meta: { title: '首页', icon: 'House', requiresAuth: true },
-  },
-  {
-    path: '/generate',
-    name: 'NovelGenerate',
-    component: () => import('@/views/NovelGenerate.vue'),
-    meta: { title: '小说生成', icon: 'EditPen', requiresAuth: true },
-  },
-  {
-    path: '/ai-chat-lab',
-    name: 'AiChatLab',
-    component: () => import('@/views/AiChatLab.vue'),
-    meta: { title: 'AI 对话实验室', icon: 'ChatDotRound', requiresAuth: true },
-  },
-  {
-    path: '/my-ai-config',
-    name: 'MyAiConfig',
-    component: () => import('@/views/MyAiConfig.vue'),
-    meta: { title: '我的 AI 配置', icon: 'Tools', requiresAuth: true },
-  },
-  {
-    path: '/about',
-    name: 'About',
-    component: () => import('@/views/About.vue'),
-    meta: { title: '关于', icon: 'InfoFilled', requiresAuth: true },
-  },
-  // P4 角色档案 SSE 流式生成
-  {
-    path: '/character-profile',
-    name: 'CharacterProfile',
-    component: () => import('@/views/CharacterProfile.vue'),
-    meta: { title: '角色档案生成 (P4 SSE)', icon: 'User', requiresAuth: true },
-  },
-  // 兜底：未知路径重定向到首页（让路由守卫处理登录态）
-  {
-    path: '/:pathMatch(.*)*',
-    redirect: '/',
-  },
+  { path: '/auth', name: 'Auth', component: () => import('@/views/Auth.vue'), meta: { title: '用户登录', withoutLayout: true } },
+  { path: '/forbidden', name: 'Forbidden', component: () => import('@/views/Forbidden.vue'), meta: { title: '无权限', withoutLayout: true } },
+  { path: '/', name: 'Home', component: () => import('@/views/Home.vue'), meta: { title: '首页' } },
+
+  // 基础
+  { path: '/ai-chat-lab', name: 'AiChatLab', component: () => import('@/views/AiChatLab.vue'), meta: { title: 'AI 对话实验室', permission: 'novel:my-ai-chat:invoke' } },
+  { path: '/my-ai-config', name: 'MyAiConfig', component: () => import('@/views/MyAiConfig.vue'), meta: { title: '我的 AI 配置' } },
+
+  // 5 库
+  { path: '/my/projects',         name: 'MyProjects',          component: () => import('@/views/MyProjects.vue'),         meta: { title: '项目库',     permission: 'novel:my-project:list' } },
+  { path: '/my/characters',       name: 'MyCharacters',        component: () => import('@/views/MyCharacters.vue'),       meta: { title: '角色档案',   permission: 'novel:my-character:list' } },
+  { path: '/my/outlines',         name: 'MyOutlines',          component: () => import('@/views/MyOutlines.vue'),         meta: { title: '大纲库',     permission: 'novel:my-outline:list' } },
+  { path: '/my/chapter-outlines', name: 'MyChapterOutlines',   component: () => import('@/views/MyChapterOutlines.vue'), meta: { title: '细纲库',     permission: 'novel:my-chapter-outline:list' } },
+  { path: '/my/chapters',         name: 'MyChapters',          component: () => import('@/views/MyChapters.vue'),         meta: { title: '成品库',     permission: 'novel:my-chapter:list' } },
+  { path: '/my/materials',        name: 'MyMaterials',         component: () => import('@/views/MyMaterials.vue'),        meta: { title: '素材库',     permission: 'novel:my-material:list' } },
+  { path: '/my/skill',            name: 'MySkill',             component: () => import('@/views/CharacterProfile.vue'),  meta: { title: '角色档案 5 层流式', permission: 'novel:my-character:generate-stream' } },
+
+  // 其他
+  { path: '/generate', name: 'NovelGenerate', component: () => import('@/views/NovelGenerate.vue'), meta: { title: '小说生成' } },
+  { path: '/about', name: 'About', component: () => import('@/views/About.vue'), meta: { title: '关于' } },
+  { path: '/:pathMatch(.*)*', redirect: '/' },
 ]
 
 const router = createRouter({
@@ -80,27 +31,24 @@ const router = createRouter({
   routes,
 })
 
-// ====== 全局路由守卫：登录态校验 ======
-router.beforeEach((to) => {
-  const hasToken = !!localStorage.getItem(TOKEN_KEY)
-
-  // /auth 是登录/注册页：未登录可访问，已登录跳走
-  if (to.name === 'Auth') {
-    return hasToken ? { path: '/' } : true
+router.beforeEach((to, _from, next) => {
+  const token = localStorage.getItem('token') || localStorage.getItem('client_token')
+  if (to.path === '/auth') {
+    if (token) return next('/')
+    return next()
   }
-
-  // 业务路由（requiresAuth 默认 true）：未登录 → 重定向 /auth?redirect=...
-  if (!hasToken) {
-    return {
-      path: '/auth',
-      query: to.fullPath !== '/' ? { redirect: to.fullPath } : undefined,
-    }
-  }
-
-  return true
+  if (!token) return next('/auth')
+  if (to.meta?.withoutLayout) return next()
+  const required = to.meta?.permission as string | undefined
+  if (!required) return next()
+  const cached: string[] = (() => {
+    try { return JSON.parse(localStorage.getItem('client_permissions') || '[]') } catch { return [] }
+  })()
+  if (hasPermission(cached, required)) return next()
+  console.warn(`[Router] 拒绝访问 ${to.path}，缺少权限: ${required}`)
+  return next('/forbidden')
 })
 
-// 路由切换后更新页面标题
 router.afterEach((to) => {
   const title = to.meta.title as string | undefined
   document.title = title ? `${title} - Novel Generator` : 'Novel Generator'

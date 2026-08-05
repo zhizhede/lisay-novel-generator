@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://novel-generator.local/schema/character-profile/v1-layer2.json",
+  "title": "P4 Character Profile Layer 2 — inner_core",
+  "description": "P4 D-11: Layer 2 — 深层恒定内核。",
+  "type": "object",
+  "required": ["inner_core"],
+  "additionalProperties": true,
+  "properties": {
+    "inner_core": {
+      "type": "object",
+      "required": ["fear", "desire", "self_logic", "limit"],
+      "additionalProperties": true,
+      "properties": {
+        "fear": { "type": "string", "minLength": 3 },
+        "desire": { "type": "string", "minLength": 3 },
+        "self_logic": { "type": "string", "minLength": 3 },
+        "limit": { "type": "string", "minLength": 3 }
+      }
+    }
+  }
+}

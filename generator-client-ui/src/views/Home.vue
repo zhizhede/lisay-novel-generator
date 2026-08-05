@@ -1,108 +1,78 @@
 <script setup lang="ts">
-import { computed, ref, onMounted } from 'vue'
-import { healthCheck } from '@/api/novel'
-import { useUserStore } from '@/stores/user'
+import { ref, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
+import { Reading, UserFilled, Compass, List, Tickets, Document, Coin, MagicStick, ChatDotRound } from '@element-plus/icons-vue'
+import { getCachedMe, getCachedPermissions, type ClientMeVO } from '@/api/auth'
 
-const userStore = useUserStore()
+const router = useRouter()
+const perms = ref<string[]>([])
+const me = ref<ClientMeVO | null>(null)
 
-/** 欢迎语使用的显示名（昵称优先） */
-const displayName = computed(() => {
-  const u = userStore.userInfo
-  if (!u) return '游客'
-  return u.nickname || u.username || '游客'
-})
-
-const backendStatus = ref<'unknown' | 'ok' | 'fail'>('unknown')
-const statusText = ref('未检测')
-
-async function checkBackend() {
-  try {
-    await healthCheck()
-    backendStatus.value = 'ok'
-    statusText.value = '后端连通正常 ✅'
-  } catch {
-    backendStatus.value = 'fail'
-    statusText.value = '后端不可达 ❌（请检查 Spring Boot 是否启动）'
-  }
+interface Card {
+  path: string
+  title: string
+  desc: string
+  icon: any
+  permission: string
+  color: string
 }
 
+const CARDS: Card[] = [
+  { path: '/my/projects',         title: '项目库',  desc: '管理我的小说项目（含题材 / 世界观 / 角色）',          icon: Reading,   permission: 'novel:my-project:list',         color: '#409eff' },
+  { path: '/my/characters',       title: '角色档案',desc: '5 层结构 + 模板化生成（外人印象 / 内核 / 行为 / 写作禁令 / 验收）', icon: UserFilled, permission: 'novel:my-character:list',       color: '#67c23a' },
+  { path: '/my/outlines',         title: '大纲库',  desc: '卷 + 情节点（AI 一键生成大纲）',                  icon: List,      permission: 'novel:my-outline:list',         color: '#e6a23c' },
+  { path: '/my/chapter-outlines', title: '细纲库',  desc: '场景级 JSON（含冲突 / 关键节拍）',                icon: Tickets,   permission: 'novel:my-chapter-outline:list', color: '#f56c6c' },
+  { path: '/my/chapters',         title: '成品库',  desc: '章节正文（多版本 + 断点续传 + AI 流式生成）',    icon: Document,  permission: 'novel:my-chapter:list',         color: '#909399' },
+  { path: '/my/materials',        title: '素材库',  desc: '11 类目素材（设定 / 物品 / 势力 / 事件 …）',    icon: Coin,      permission: 'novel:my-material:list',        color: '#9b59b6' },
+  { path: '/ai-chat-lab',         title: 'AI 对话实验室', desc: '自由对话 LLM（多模型路由）',                  icon: ChatDotRound, permission: 'novel:my-ai-chat:invoke',    color: '#16a085' },
+  { path: '/my/skill',            title: 'Skill 库（只读）', desc: '查看全局 Skill 提示词模板（不可修改）',       icon: MagicStick, permission: 'novel:my-skill:list',           color: '#d35400' },
+]
+
+const visibleCards = ref<Card[]>([])
+
 onMounted(() => {
-  checkBackend()
+  perms.value = getCachedPermissions()
+  me.value = getCachedMe()
+  visibleCards.value = CARDS.filter((c) => perms.value.includes(c.permission) || perms.value.includes(c.permission.split(':').slice(0, 2).join(':') + ':*'))
 })
+
+function goCard(c: Card) { router.push(c.path) }
 </script>
 
 <template>
   <div class="home">
-    <el-card class="welcome-card">
-      <template #header>
-        <div class="card-header">
-          <span>欢迎回来，{{ displayName }}</span>
-        </div>
-      </template>
-      <p class="lead">
-        Vue3 + TypeScript + Element Plus + Vue Router + Axios 已就绪。
-      </p>
-      <el-space wrap>
-        <el-tag type="success">Vue 3.5</el-tag>
-        <el-tag type="success">TypeScript</el-tag>
-        <el-tag type="success">Vite 8</el-tag>
-        <el-tag type="success">Element Plus</el-tag>
-        <el-tag type="success">Vue Router 4</el-tag>
-        <el-tag type="success">Axios</el-tag>
-      </el-space>
-
-      <el-divider />
-
-      <div class="status-row">
-        <span>后端健康检查：</span>
-        <el-tag :type="backendStatus === 'ok' ? 'success' : backendStatus === 'fail' ? 'danger' : 'info'">
-          {{ statusText }}
-        </el-tag>
-        <el-button size="small" @click="checkBackend">重新检测</el-button>
-      </div>
+    <el-card class="welcome">
+      <h2>📖 Novel Generator</h2>
+      <p>欢迎 <strong>{{ me?.username || '你' }}</strong> · 你有 <el-tag type="success">{{ perms.length }}</el-tag> 个权限</p>
+      <p class="hint">选择下方任一库开始写小说 — 完整流程：项目 → 角色 → 大纲 → 细纲 → 章节 → 素材</p>
     </el-card>
 
-    <el-card class="quickstart">
-      <template #header><span>快速开始</span></template>
-      <ol>
-        <li>确保 Spring Boot 后端运行在 <code>http://localhost:8080</code></li>
-        <li>在 <code>src/api/</code> 目录下添加你的业务接口</li>
-        <li>在 <code>src/views/</code> 下新建页面并在 <code>src/router/index.ts</code> 注册路由</li>
-      </ol>
-    </el-card>
+    <el-row :gutter="16" style="margin-top: 16px;">
+      <el-col v-for="c in visibleCards" :key="c.path" :xs="24" :sm="12" :md="8" :lg="6" style="margin-bottom: 12px;">
+        <el-card class="card" shadow="hover" @click="goCard(c)" :body-style="{ padding: '20px' }">
+          <div class="card-inner">
+            <el-icon :size="32" :color="c.color"><component :is="c.icon" /></el-icon>
+            <h3>{{ c.title }}</h3>
+            <p>{{ c.desc }}</p>
+            <el-button :icon="MagicStick" type="primary" size="small" plain>进入 →</el-button>
+          </div>
+        </el-card>
+      </el-col>
+    </el-row>
+
+    <el-empty v-if="!visibleCards.length" description="没有可用功能（可能未分配权限）" />
   </div>
 </template>
 
 <style scoped>
-.home {
-  max-width: 960px;
-  margin: 0 auto;
-}
-.welcome-card,
-.quickstart {
-  margin-bottom: 16px;
-}
-.card-header {
-  font-weight: 600;
-}
-.lead {
-  margin: 0 0 12px;
-  color: #606266;
-}
-.status-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-ol {
-  padding-left: 20px;
-  line-height: 1.9;
-  color: #606266;
-}
-code {
-  background: #f4f4f5;
-  padding: 2px 6px;
-  border-radius: 4px;
-  font-size: 13px;
-}
+.home { max-width: 1280px; margin: 0 auto; }
+.welcome { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: #fff; }
+.welcome h2 { margin: 0 0 8px 0; }
+.welcome p { margin: 4px 0; opacity: 0.95; }
+.welcome .hint { margin-top: 12px; opacity: 0.85; font-size: 13px; }
+.welcome :deep(.el-tag) { font-weight: 600; }
+.card { cursor: pointer; transition: transform 0.2s; }
+.card:hover { transform: translateY(-2px); }
+.card-inner h3 { margin: 8px 0 4px; color: #303133; }
+.card-inner p { color: #909399; font-size: 13px; min-height: 40px; }
 </style>
