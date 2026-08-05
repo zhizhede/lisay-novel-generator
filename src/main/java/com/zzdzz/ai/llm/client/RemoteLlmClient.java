@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.zzdzz.ai.llm.model.LlmChatRequest;
 import com.zzdzz.ai.llm.model.LlmChatResult;
+import com.zzdzz.ai.llm.model.LlmStreamCancellable;
+import com.zzdzz.ai.llm.model.LlmStreamDelta;
 import com.zzdzz.ai.llm.model.Message;
 import com.zzdzz.ai.llm.model.MessageRole;
 import com.zzdzz.ai.common.AiModuleInfo;
@@ -24,10 +26,18 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
 import java.net.SocketTimeoutException;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 远程 LLM HTTP 调用实现（基于 Spring 6.1+ 同步 RestClient，免 webflux 依赖）。
@@ -236,5 +246,162 @@ public class RemoteLlmClient implements LlmClient {
             throw new BizException(ResultCode.AI_LLM_EMPTY_RESPONSE,
                     "LLM 响应 JSON 解析失败", e);
         }
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    // P4 D-14: streamChat 流式调用
+    // ─────────────────────────────────────────────────────────────
+
+    @Override
+    public LlmStreamCancellable streamChat(LlmChatRequest request,
+                                           ProviderEndpoint endpoint,
+                                           java.util.function.Consumer<LlmStreamDelta> onDelta) {
+        if (request == null || endpoint == null || onDelta == null) {
+            throw new BizException(ResultCode.AI_LLM_BAD_REQUEST, "request/endpoint/onDelta 不能为空");
+        }
+        AtomicBoolean cancelled = new AtomicBoolean(false);
+
+        // 流式强制 stream=true（即使入参未设置，也保证线协议正确）
+        LlmChatRequest streamRequest = request.isStream()
+                ? request
+                : request.toBuilder().stream(true).build();
+
+        Thread worker = new Thread(() -> {
+            HttpURLConnection conn = null;
+            StringBuilder accumulated = new StringBuilder();
+            try {
+                String wireBody = objectMapper.writeValueAsString(toWirePayload(streamRequest));
+                conn = openStreamingConnection(endpoint, wireBody);
+
+                int status = conn.getResponseCode();
+                if (status / 100 != 2) {
+                    String errBody = readErrorBody(conn);
+                    throw new BizException(ResultCode.AI_LLM_BAD_REQUEST,
+                            "LLM 流式 HTTP " + status + ": " + truncate(errBody, 200));
+                }
+
+                try (InputStream is = conn.getInputStream();
+                     BufferedReader reader = new BufferedReader(
+                             new InputStreamReader(is, StandardCharsets.UTF_8))) {
+
+                    String line;
+                    while (!cancelled.get() && (line = reader.readLine()) != null) {
+                        if (!line.startsWith("data:")) {
+                            // 跳过空行 / event: / id: / retry: 等
+                            continue;
+                        }
+                        String data = line.substring(5).trim();
+                        if (data.isEmpty()) continue;
+                        if ("[DONE]".equals(data)) {
+                            // 收到结束标记，推 COMPLETE
+                            safeEmit(onDelta, LlmStreamDelta.builder()
+                                    .type(LlmStreamDelta.Type.COMPLETE)
+                                    .text("")
+                                    .accumulated(accumulated.toString())
+                                    .finishReason("stop")
+                                    .build());
+                            return;
+                        }
+
+                        // 解析 JSON chunk
+                        JsonNode node = objectMapper.readTree(data);
+                        JsonNode choice = node.path("choices");
+                        if (choice.isMissingNode() || !choice.isArray() || choice.size() == 0) {
+                            // 某些实现发送 usage-only / metadata-only 帧，直接跳过
+                            continue;
+                        }
+                        JsonNode first = choice.get(0);
+                        JsonNode delta = first.path("delta");
+                        String deltaContent = delta.path("content").asText("");
+                        String finishReason = first.path("finish_reason").asText(null);
+
+                        if (!deltaContent.isEmpty()) {
+                            accumulated.append(deltaContent);
+                            safeEmit(onDelta, LlmStreamDelta.builder()
+                                    .type(LlmStreamDelta.Type.DELTA)
+                                    .text(deltaContent)
+                                    .accumulated(accumulated.toString())
+                                    .build());
+                        }
+                        if (finishReason != null && !finishReason.isBlank() && !"null".equals(finishReason)) {
+                            // 同步收到 finish_reason 时也推送 COMPLETE
+                            safeEmit(onDelta, LlmStreamDelta.builder()
+                                    .type(LlmStreamDelta.Type.COMPLETE)
+                                    .text("")
+                                    .accumulated(accumulated.toString())
+                                    .finishReason(finishReason)
+                                    .promptTokens(node.path("usage").path("prompt_tokens").asInt(0))
+                                    .completionTokens(node.path("usage").path("completion_tokens").asInt(0))
+                                    .responseId(node.path("id").asText(null))
+                                    .build());
+                            return;
+                        }
+                    }
+                }
+            } catch (BizException be) {
+                log.warn("[LLM-stream] 业务异常: {}", be.getMessage());
+                safeEmit(onDelta, LlmStreamDelta.builder()
+                        .type(LlmStreamDelta.Type.ERROR)
+                        .text(be.getMessage())
+                        .accumulated(accumulated.toString())
+                        .build());
+            } catch (Exception e) {
+                log.warn("[LLM-stream] 未知异常: {}", e.toString());
+                if (cancelled.get()) return; // 用户取消，不算错误
+                safeEmit(onDelta, LlmStreamDelta.builder()
+                        .type(LlmStreamDelta.Type.ERROR)
+                        .text("LLM 流式异常: " + e.getMessage())
+                        .accumulated(accumulated.toString())
+                        .build());
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }, "llm-stream-" + System.nanoTime());
+        worker.setDaemon(true);
+        worker.start();
+
+        return new LlmStreamCancellable() {
+            @Override public void cancel() { cancelled.set(true); }
+            @Override public boolean isCancelled() { return cancelled.get(); }
+        };
+    }
+
+    private HttpURLConnection openStreamingConnection(ProviderEndpoint endpoint, String wireBody) throws IOException {
+        URL url = new URL(endpoint.getBaseUrl() + "/chat/completions");
+        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+        conn.setRequestMethod("POST");
+        conn.setDoOutput(true);
+        conn.setConnectTimeout(props.getConnectTimeoutMillis());
+        conn.setReadTimeout(props.getReadTimeoutMillis());
+        conn.setRequestProperty(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE);
+        conn.setRequestProperty(HttpHeaders.AUTHORIZATION, "Bearer " + endpoint.getApiKey());
+        conn.setRequestProperty(HttpHeaders.USER_AGENT, props.getUserAgent());
+        conn.setRequestProperty("Accept", "text/event-stream");
+        // P4 D-14 真数据 E2E 修复：禁用 HttpURLConnection 自动加的 Expect: 100-continue header
+        // （mock server 不处理此 header，会返回 405）
+        conn.setRequestProperty("Expect", "");
+        // 透传自定义 header
+        props.getExtraHeaders().forEach(conn::setRequestProperty);
+        try (java.io.OutputStream os = conn.getOutputStream()) {
+            os.write(wireBody.getBytes(StandardCharsets.UTF_8));
+        }
+        return conn;
+    }
+
+    private String readErrorBody(HttpURLConnection conn) {
+        try (InputStream es = conn.getErrorStream();
+             BufferedReader r = es == null ? null : new BufferedReader(new InputStreamReader(es, StandardCharsets.UTF_8))) {
+            if (r == null) return "";
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = r.readLine()) != null) sb.append(line).append('\n');
+            return sb.toString();
+        } catch (Exception e) {
+            return "<no body>";
+        }
+    }
+
+    private void safeEmit(java.util.function.Consumer<LlmStreamDelta> c, LlmStreamDelta d) {
+        try { c.accept(d); } catch (Exception ex) { log.warn("[LLM-stream] onDelta 回调异常: {}", ex.toString()); }
     }
 }

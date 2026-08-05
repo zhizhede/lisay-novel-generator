@@ -7,6 +7,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.ServerSocket;
@@ -59,18 +61,38 @@ public class MockOpenAiServer {
     private ServerSocket serverSocket;
     private Thread acceptThread;
     private volatile boolean running = false;
-    private int port;
+    private final int port;
+
+    /** Spring 默认无参构造（监听 9999）。 */
+    public MockOpenAiServer() {
+        this.port = 9999;
+    }
+
+    /**
+     * 测试用构造器：可指定端口（0 = 随机空闲端口）。
+     *
+     * @since P4 D-14 测试支持
+     */
+    public MockOpenAiServer(int port) {
+        this.port = port;
+    }
+
+    public int getPort() {
+        if (serverSocket != null && !serverSocket.isClosed()) {
+            return serverSocket.getLocalPort();
+        }
+        return port;
+    }
 
     @PostConstruct
     public void start() {
-        this.port = 9999;
         try {
             serverSocket = new ServerSocket(port);
             running = true;
             acceptThread = new Thread(this::acceptLoop, "mock-openai-server");
             acceptThread.setDaemon(true);
             acceptThread.start();
-            log.info("[MockOpenAiServer] 已启动监听 9999（OpenAI 兼容协议）");
+            log.info("[MockOpenAiServer] 已启动监听 {}（OpenAI 兼容协议）", getPort());
         } catch (Exception e) {
             log.error("[MockOpenAiServer] 启动失败：{}", e.getMessage());
         }
@@ -98,31 +120,35 @@ public class MockOpenAiServer {
 
     private void handle(Socket client) {
         try (client) {
-            BufferedReader in = new BufferedReader(
-                    new InputStreamReader(client.getInputStream(), StandardCharsets.UTF_8));
-            // 读 HTTP 请求行 + headers
-            String requestLine = in.readLine();
-            if (requestLine == null) return;
+            InputStream rawIn = client.getInputStream();
+            // P4 D-14 测试支持：完全 byte-level 读取，避免 UTF-8 多字节字符阻塞
+            // （旧版用 BufferedReader.read(char[], ...) 在中文字符 body 上会永远阻塞）
+            String head = readHttpHeaders(rawIn);
+            if (head == null) return;
+
+            String[] headLines = head.split("\r\n");
+            String requestLine = headLines[0];
             String[] parts = requestLine.split(" ");
             String method = parts[0];
             String path = parts.length > 1 ? parts[1] : "/";
             int contentLength = 0;
-            String line;
-            while ((line = in.readLine()) != null && !line.isEmpty()) {
-                if (line.toLowerCase().startsWith("content-length:")) {
-                    contentLength = Integer.parseInt(line.substring(15).trim());
+            for (int i = 1; i < headLines.length; i++) {
+                String hl = headLines[i];
+                if (hl.toLowerCase().startsWith("content-length:")) {
+                    contentLength = Integer.parseInt(hl.substring(15).trim());
                 }
             }
+
             StringBuilder body = new StringBuilder();
             if (contentLength > 0) {
-                char[] buf = new char[contentLength];
+                byte[] buf = new byte[contentLength];
                 int read = 0;
                 while (read < contentLength) {
-                    int n = in.read(buf, read, contentLength - read);
+                    int n = rawIn.read(buf, read, contentLength - read);
                     if (n < 0) break;
                     read += n;
                 }
-                body.append(buf, 0, read);
+                body.append(new String(buf, 0, read, StandardCharsets.UTF_8));
             }
 
             if ("POST".equalsIgnoreCase(method) && path.startsWith("/v1/chat/completions")) {
@@ -130,8 +156,13 @@ public class MockOpenAiServer {
                 String userMsg = extractUserMessage(reqBody);
                 // P4 D-11: 整个 body 里也包含 system prompt 的 layer 关键词
                 String content = generateContent(userMsg, reqBody);
-                String respJson = buildChatResponse(reqBody, content);
-                sendResponse(client, 200, "application/json", respJson);
+                // P4 D-14: stream=true 走 SSE 分支
+                if (isStreamRequest(reqBody)) {
+                    handleStreamingChat(client, reqBody, content);
+                } else {
+                    String respJson = buildChatResponse(reqBody, content);
+                    sendResponse(client, 200, "application/json", respJson);
+                }
             } else {
                 sendResponse(client, 404, "text/plain", "Not Found");
             }
@@ -276,5 +307,164 @@ public class MockOpenAiServer {
         out.write(header.getBytes(StandardCharsets.UTF_8));
         out.write(bodyBytes);
         out.flush();
+    }
+
+    // ============================================================
+    // P4 D-14: SSE 流式响应（OpenAI streaming 协议兼容）
+    // ============================================================
+
+    private static final java.util.regex.Pattern STREAM_PATTERN =
+            java.util.regex.Pattern.compile("\"stream\"\\s*:\\s*true", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    private boolean isStreamRequest(String reqBody) {
+        return STREAM_PATTERN.matcher(reqBody).find();
+    }
+
+    /**
+     * SSE 流式响应（OpenAI Chat Completions streaming 协议）：
+     * <pre>
+     * data: {"id":"chatcmpl-xxx","choices":[{"delta":{"content":"你"},"index":0}]}\n\n
+     * data: {"id":"chatcmpl-xxx","choices":[{"delta":{"content":"好"},"index":0}]}\n\n
+     * ...
+     * data: {"id":"chatcmpl-xxx","choices":[{"delta":{},"finish_reason":"stop","index":0}]}\n\n
+     * data: [DONE]\n\n
+     * </pre>
+     */
+    private void handleStreamingChat(Socket client, String reqBody, String content) throws Exception {
+        OutputStream out = client.getOutputStream();
+
+        // HTTP/1.1 chunked response headers（SSE 必须）
+        // 注：Transfer-Encoding: chunked 让 HttpURLConnection / JDK HttpClient 知道响应有多长
+        String header = "HTTP/1.1 200 OK\r\n"
+                + "Content-Type: text/event-stream; charset=utf-8\r\n"
+                + "Cache-Control: no-cache\r\n"
+                + "Connection: keep-alive\r\n"
+                + "X-Accel-Buffering: no\r\n"
+                + "Transfer-Encoding: chunked\r\n\r\n";
+        out.write(header.getBytes(StandardCharsets.UTF_8));
+        out.flush();
+
+        String model = extractModel(reqBody);
+        long ts = System.currentTimeMillis() / 1000;
+        String responseId = "chatcmpl-mock-" + ts;
+        int created = (int) ts;
+
+        // 按"汉字 / 单词"切 chunk（每 3-6 字符一组）模拟真实流式
+        java.util.List<String> chunks = splitForStreaming(content);
+        for (int i = 0; i < chunks.size(); i++) {
+            String token = chunks.get(i);
+            // chunk frame
+            String frame = "data: "
+                    + "{\"id\":\"" + responseId + "\","
+                    + "\"object\":\"chat.completion.chunk\","
+                    + "\"created\":" + created + ","
+                    + "\"model\":\"" + escape(model) + "\","
+                    + "\"choices\":[{\"index\":0,\"delta\":{\"content\":\""
+                    + escape(token) + "\"},\"finish_reason\":null}]}\n\n";
+            writeChunk(out, frame);
+            // 模拟网络延迟（30ms / chunk，让前端打字机效果明显）
+            try { Thread.sleep(30); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
+        }
+
+        // 终止 frame：finish_reason=stop
+        String stopFrame = "data: "
+                + "{\"id\":\"" + responseId + "\","
+                + "\"object\":\"chat.completion.chunk\","
+                + "\"created\":" + created + ","
+                + "\"model\":\"" + escape(model) + "\","
+                + "\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n";
+        writeChunk(out, stopFrame);
+        out.flush();
+
+        // 终止哨兵
+        writeChunk(out, "data: [DONE]\n\n");
+
+        // 终止 chunk（HTTP chunked encoding）
+        out.write("0\r\n\r\n".getBytes(StandardCharsets.UTF_8));
+        out.flush();
+    }
+
+    /**
+     * HTTP chunked encoding 包装：{@code <hex size>\r\n<data>\r\n}。
+     *
+     * <p>让客户端（HttpURLConnection / JDK HttpClient）能识别响应边界，
+     * 否则会一直等 EOF 导致测试超时。
+     */
+    /**
+     * 读取 HTTP headers（直到 \r\n\r\n），返回 header 字符串（含请求行）。
+     */
+    private static String readHttpHeaders(InputStream in) throws java.io.IOException {
+        ByteArrayOutputStream buf = new ByteArrayOutputStream();
+        byte[] tmp = new byte[1];
+        int matched = 0;  // 已匹配 "\r\n\r\n" 的字节数
+        byte[] endMarker = {'\r', '\n', '\r', '\n'};
+        while (true) {
+            int n = in.read(tmp);
+            if (n < 0) return null;
+            buf.write(tmp[0]);
+            if (tmp[0] == endMarker[matched]) {
+                matched++;
+                if (matched == endMarker.length) break;
+            } else {
+                matched = 0;
+            }
+        }
+        return buf.toString(StandardCharsets.UTF_8);
+    }
+
+    private static void writeChunk(OutputStream out, String data) throws java.io.IOException {
+        byte[] bytes = data.getBytes(StandardCharsets.UTF_8);
+        String header = Integer.toHexString(bytes.length) + "\r\n";
+        out.write(header.getBytes(StandardCharsets.UTF_8));
+        out.write(bytes);
+        out.write("\r\n".getBytes(StandardCharsets.UTF_8));
+        out.flush();
+    }
+
+    /** 把 content 切成 3-6 字符一组（按"汉字 / 字母 / 数字"边界切）。 */
+    private java.util.List<String> splitForStreaming(String content) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (content == null || content.isEmpty()) return out;
+        int i = 0;
+        int n = content.length();
+        java.util.Random rnd = new java.util.Random(content.hashCode());
+        while (i < n) {
+            int size = 3 + rnd.nextInt(4); // 3-6 chars
+            int end = Math.min(i + size, n);
+            // 避免在代理对中间切开：检查是否在 surrogate 边界
+            if (end < n && Character.isHighSurrogate(content.charAt(end - 1))) {
+                end = Math.min(end + 1, n);
+            }
+            out.add(content.substring(i, end));
+            i = end;
+        }
+        return out;
+    }
+
+    private String extractModel(String reqBody) {
+        java.util.regex.Pattern p = java.util.regex.Pattern.compile("\"model\"\\s*:\\s*\"([^\"]+)\"");
+        java.util.regex.Matcher m = p.matcher(reqBody);
+        if (m.find()) return m.group(1);
+        return "mock-gpt";
+    }
+
+    /**
+     * 独立进程启动入口（真数据 E2E 测试用）。
+     *
+     * <p>用法：{@code java -cp target/classes com.zzdzz.ai.mock.MockOpenAiServer [port]}
+     * 默认 9999。
+     */
+    public static void main(String[] args) throws Exception {
+        int port = args.length > 0 ? Integer.parseInt(args[0]) : 9999;
+        MockOpenAiServer server = new MockOpenAiServer(port);
+        server.start();
+        System.out.println("[MockOpenAi] listening on http://localhost:" + port);
+        System.out.println("[MockOpenAi] Press Ctrl+C to stop");
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            System.out.println("[MockOpenAi] stopping...");
+            server.stop();
+        }));
+        // 主线程 sleep forever（accept loop 在另一线程跑）
+        Thread.currentThread().join();
     }
 }
