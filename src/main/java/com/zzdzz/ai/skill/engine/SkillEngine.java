@@ -274,4 +274,119 @@ public class SkillEngine {
         if (s == null) return null;
         return s.length() <= max ? s : s.substring(0, max);
     }
+
+    // ============================================================
+    // P4 D-14: invokeStreamed 流式调用（token-by-token 回调）
+    // ============================================================
+
+    /**
+     * 流式调用 Skill。LLM 边生成边回调 onDelta，便于前端打字机效果。
+     *
+     * <p>与 {@link #invoke} 的差异：
+     * <ul>
+     *   <li>不再等 LLM 完整响应返回；每个 token 增量立刻回调</li>
+     *   <li>不写入 ai_audit_log（流式调用由 controller 单独审计）</li>
+     *   <li>不使用全局超时 Future（流式可能很长，单独由 controller SseEmitter 控制超时）</li>
+     * </ul>
+     *
+     * <p>典型用法（controller 层）：
+     * <pre>{@code
+     * SseEmitter emitter = new SseEmitter(5 * 60_000L);
+     * ExecutorService exec = Executors.newSingleThreadExecutor();
+     * exec.submit(() -> {
+     *     skillEngine.invokeStreamed(request, new SkillStreamObserver() {
+     *         @Override public void onDelta(String text, String accumulated) {
+     *             emitter.send(SseEmitter.event().name("delta").data(...));
+     *         }
+     *         @Override public void onComplete(String finalContent, int promptTokens, int completionTokens) {
+     *             entity.setContent(finalContent);
+     *             entityMapper.updateById(entity);
+     *             emitter.send(SseEmitter.event().name("done").data(...));
+     *             emitter.complete();
+     *         }
+     *         @Override public void onError(String message) {
+     *             emitter.send(SseEmitter.event().name("error").data(...));
+     *             emitter.completeWithError(...);
+     *         }
+     *     });
+     * });
+     * }</pre>
+     *
+     * @param request  Skill 请求
+     * @param observer 流式回调
+     */
+    public void invokeStreamed(SkillRequest request, SkillStreamObserver observer) {
+        long started = System.currentTimeMillis();
+        try {
+            // 1. 复用 doInvoke 的前置流程（load definition / validate / build context / render prompt）
+            SkillDefinition def = registry.getRequired(request.getSkillCode());
+            MDC.put(AiConstants.MDC_SKILL_CODE, request.getSkillCode());
+            validateInput(request);
+            SkillContext ctx = contextBuilder.build(def, request);
+
+            if (ctx.getRenderedPrompt() == null || ctx.getRenderedPrompt().isBlank()) {
+                throw new SkillExecutionException(ResultCode.AI_PROMPT_RENDER_FAILED,
+                        SkillState.RENDER_PROMPT, "rendered prompt 为空");
+            }
+
+            // 2. 路由 Provider / Model
+            ProviderEndpoint endpoint = modelRouter.resolve(modelRouter.getDefaultModel());
+
+            // 3. 构造 LLM 请求（强制 stream=true）
+            List<Message> msgs = List.of(
+                    Message.system(ctx.getRenderedPrompt()),
+                    Message.user(ctx.getRequest().getUserInput()));
+            LlmChatRequest req = LlmChatRequest.builder()
+                    .model(endpoint.getModelCode())
+                    .messages(msgs)
+                    .stream(true)
+                    .user(ctx.userId() == null ? null : String.valueOf(ctx.userId()))
+                    .build();
+
+            // 4. 调流式 LLM
+            java.util.concurrent.atomic.AtomicReference<String> finalContent = new java.util.concurrent.atomic.AtomicReference<>();
+            java.util.concurrent.atomic.AtomicInteger promptTok = new java.util.concurrent.atomic.AtomicInteger(0);
+            java.util.concurrent.atomic.AtomicInteger completionTok = new java.util.concurrent.atomic.AtomicInteger(0);
+            java.util.concurrent.atomic.AtomicBoolean errored = new java.util.concurrent.atomic.AtomicBoolean(false);
+
+            llmClient.streamChat(req, endpoint, (delta) -> {
+                if (errored.get()) return;
+                switch (delta.getType()) {
+                    case DELTA -> {
+                        if (delta.getText() != null && !delta.getText().isEmpty()) {
+                            observer.onDelta(delta.getText(), delta.getAccumulated() != null
+                                    ? delta.getAccumulated() : "");
+                        }
+                    }
+                    case COMPLETE -> {
+                        finalContent.set(delta.getAccumulated());
+                        promptTok.set(delta.getPromptTokens());
+                        completionTok.set(delta.getCompletionTokens());
+                        String content = delta.getAccumulated();
+                        if (content == null || content.isBlank()) {
+                            errored.set(true);
+                            observer.onError("LLM 流式响应为空");
+                            return;
+                        }
+                        long latency = System.currentTimeMillis() - started;
+                        log.info("[SkillEngine-stream] 完成 skill={} latency={}ms chars={}",
+                                request.getSkillCode(), latency, content.length());
+                        observer.onComplete(content, promptTok.get(), completionTok.get());
+                    }
+                    case ERROR -> {
+                        errored.set(true);
+                        String msg = delta.getText() != null ? delta.getText() : "LLM 流式未知错误";
+                        log.warn("[SkillEngine-stream] 错误: {}", msg);
+                        observer.onError(msg);
+                    }
+                }
+            });
+
+        } catch (BizException be) {
+            observer.onError("AI 业务异常: " + be.getMessage() + " (code=" + be.getCode() + ")");
+        } catch (Exception e) {
+            log.error("[SkillEngine-stream] 未预期异常: skill={}", request.getSkillCode(), e);
+            observer.onError("流式调用异常: " + e.getMessage());
+        }
+    }
 }

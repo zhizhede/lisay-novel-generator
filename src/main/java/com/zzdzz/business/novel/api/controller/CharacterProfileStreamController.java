@@ -1,6 +1,7 @@
 package com.zzdzz.business.novel.api.controller;
 
 import com.zzdzz.ai.skill.engine.SkillEngine;
+import com.zzdzz.ai.skill.engine.SkillStreamObserver;
 import com.zzdzz.ai.skill.model.SkillRequest;
 import com.zzdzz.business.novel.api.form.CharacterProfileStreamRequest;
 import com.zzdzz.business.novel.api.vo.CharacterProfileStreamResult;
@@ -17,21 +18,34 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
-import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+
 /**
- * 角色档案流式生成 Controller（P4 D-10 SSE）。
+ * 角色档案流式生成 Controller（P4 D-10 SSE + D-15 token 级流式）。
  *
  * <p>路径：{@code POST /api/client/novel/character-profile/generate-stream}
  *
- * <p>5 层 Skill 顺序生成（D-11），每层完成后通过 SSE 推送事件：
+ * <h3>P4 D-15 改造要点</h3>
  * <ul>
- *   <li>{@code event=layer_start} - 第 N 层开始</li>
- *   <li>{@code event=layer_done} - 第 N 层完成（含 JSON）</li>
- *   <li>{@code event=layer_failed} - 第 N 层失败（含 violations）</li>
- *   <li>{@code event=done} - 全部完成（COMPLETE/PARTIAL/FAILED）</li>
+ *   <li><b>旧</b>（D-10）：每层调 {@code skillEngine.invoke()} 同步等完整响应，再推 layer_done</li>
+ *   <li><b>新</b>（D-15）：每层调 {@code skillEngine.invokeStreamed()} → 复用统一
+ *       {@code LlmClient.streamChat} → 每 token 增量推 {@code delta} SSE 事件</li>
+ *   <li>5 层顺序生成语义不变：下一层依赖上一层的输出（{@code contextLayers}）
+ *       —— 用 {@link CountDownLatch} 阻塞等每层 onComplete 再启动下一层</li>
+ * </ul>
+ *
+ * <p>SSE 事件类型：
+ * <ul>
+ *   <li>{@code event=layer_start}  - 第 N 层开始</li>
+ *   <li>{@code event=delta}        - 第 N 层 token 增量（payload: {layer, text, accumulated}）</li>
+ *   <li>{@code event=layer_done}   - 第 N 层完成（含 JSON）</li>
+ *   <li>{@code event=layer_failed} - 第 N 层失败（含 violations 或 error）</li>
+ *   <li>{@code event=done}         - 全部完成（COMPLETE/PARTIAL/FAILED）</li>
  * </ul>
  *
  * <p>支持断点续传（每个层独立事务，D-13）。失败时返回部分生成结果。
@@ -43,6 +57,9 @@ import java.util.Map;
 public class CharacterProfileStreamController extends BaseController {
 
     private static final long SSE_TIMEOUT_MS = 5 * 60_000L;
+
+    /** 每层 SSE 等待 LLM 流式完成的最大时长（5 分钟，与 SSE 超时一致）。 */
+    private static final long LAYER_LATCH_TIMEOUT_MS = 5 * 60_000L;
 
     private static final String[] LAYER_SKILL_CODES = {
             "character.profile.generate.layer1.v1",
@@ -74,6 +91,7 @@ public class CharacterProfileStreamController extends BaseController {
         new Thread(() -> doGenerateStream(emitter, req), "character-profile-stream").start();
         return emitter;
     }
+
     private void doGenerateStream(SseEmitter emitter, CharacterProfileStreamRequest req) {
         CharacterProfileStreamResult result = CharacterProfileStreamResult.builder().build();
         Map<String, String> contextLayers = new LinkedHashMap<>();
@@ -84,66 +102,119 @@ public class CharacterProfileStreamController extends BaseController {
                 int layerNo = i + 1;
                 String skillCode = LAYER_SKILL_CODES[i];
                 String outputKey = LAYER_OUTPUT_KEYS[i];
+                String schemaLevel = LAYER_SCHEMA_LEVELS[i];
 
                 send(emitter, "layer_start", Map.of(
-                        "layerNo", layerNo,
+                        "layer", layerNo,
                         "skillCode", skillCode,
                         "outputKey", outputKey));
 
-                try {
-                    SkillRequest skillReq = SkillRequest.builder()
-                            .skillCode(skillCode)
-                            .userInput(concept)
-                            .vars(buildVars(req, contextLayers))
-                            .userId(safeGet(UserContext::getUserId))
-                            .userType(safeGet(UserContext::getUserType))
-                            .build();
+                // P4 D-15: invokeStreamed 是异步回调，需要阻塞等本层完成才能启动下一层
+                // （下一层的 contextLayers 依赖本层输出）
+                CountDownLatch latch = new CountDownLatch(1);
+                AtomicReference<String> finalJsonRef = new AtomicReference<>();
+                AtomicReference<String> finalRawRef = new AtomicReference<>();
+                AtomicReference<String> errorRef = new AtomicReference<>();
+                AtomicReference<Integer> promptTokRef = new AtomicReference<>(0);
+                AtomicReference<Integer> completionTokRef = new AtomicReference<>(0);
 
-                    String aiJson = skillEngine.invoke(skillReq).getContent();
-                    // P4 适配: 剥掉 MiniMax thinking 模式输出 (<think>...</think>) 与 markdown 围栏
-                    aiJson = stripThinkingAndFences(aiJson);
+                SkillRequest skillReq = SkillRequest.builder()
+                        .skillCode(skillCode)
+                        .userInput(concept)
+                        .vars(buildVars(req, contextLayers))
+                        .userId(safeGet(UserContext::getUserId))
+                        .userType(safeGet(UserContext::getUserType))
+                        .build();
 
-                    // 每层用对应的子 schema 校验（不是 FULL 全量 schema）
-                    String schemaLevel = LAYER_SCHEMA_LEVELS[i];
-                    List<String> violations = schemaValidator.collectViolations(schemaLevel, aiJson);
-                    if (!violations.isEmpty()) {
-                        // 调试：把 raw response 前 300 字符加入 violations 方便排查
-                        String head = aiJson.length() > 300 ? aiJson.substring(0, 300) + "..." : aiJson;
-                        log.warn("[Stream] Layer {} 校验失败, raw head={}", layerNo, head);
-                        result.getFailedLayers().add(CharacterProfileStreamResult.FailedLayer.builder()
-                                .layerNo(layerNo)
-                                .layerCode(skillCode)
-                                .errorMessage("Schema validation failed")
-                                .violations(violations)
-                                .build());
-                        send(emitter, "layer_failed", Map.of(
-                                "layerNo", layerNo,
-                                "skillCode", skillCode,
-                                "violations", violations));
-                        continue;
+                skillEngine.invokeStreamed(skillReq, new SkillStreamObserver() {
+                    @Override
+                    public void onDelta(String text, String accumulated) {
+                        // 每 token 增量推 delta 事件（D-15 新增）
+                        send(emitter, "delta", Map.of(
+                                "layer", layerNo,
+                                "text", text == null ? "" : text,
+                                "accumulated", accumulated == null ? "" : accumulated));
                     }
 
-                    result.getGeneratedLayers().put(layerNo, aiJson);
-                    contextLayers.put(outputKey, aiJson);
+                    @Override
+                    public void onComplete(String finalContent, int promptTokens, int completionTokens) {
+                        finalRawRef.set(finalContent);
+                        promptTokRef.set(promptTokens);
+                        completionTokRef.set(completionTokens);
+                        // 剥掉 thinking 模式与 markdown 围栏
+                        finalJsonRef.set(stripThinkingAndFences(finalContent));
+                        latch.countDown();
+                    }
 
-                    send(emitter, "layer_done", Map.of(
-                            "layerNo", layerNo,
-                            "skillCode", skillCode,
-                            "json", aiJson));
+                    @Override
+                    public void onError(String message) {
+                        errorRef.set(message);
+                        latch.countDown();
+                    }
+                });
 
-                } catch (Exception e) {
-                    log.error("[Stream] Layer {} ({}) 失败", layerNo, skillCode, e);
+                boolean finished = latch.await(LAYER_LATCH_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+                if (!finished) {
+                    log.warn("[Stream] Layer {} ({}) latch 超时", layerNo, skillCode);
                     result.getFailedLayers().add(CharacterProfileStreamResult.FailedLayer.builder()
                             .layerNo(layerNo)
                             .layerCode(skillCode)
-                            .errorMessage(e.getMessage())
+                            .errorMessage("Layer LLM 流式生成超时（" + LAYER_LATCH_TIMEOUT_MS + "ms）")
                             .build());
                     send(emitter, "layer_failed", Map.of(
-                            "layerNo", layerNo,
+                            "layer", layerNo,
                             "skillCode", skillCode,
-                            "error", e.getMessage()));
+                            "error", "timeout"));
+                    continue;
                 }
-            }
+
+                // 异常分支
+                if (errorRef.get() != null) {
+                    String errMsg = errorRef.get();
+                    log.error("[Stream] Layer {} ({}) 失败: {}", layerNo, skillCode, errMsg);
+                    result.getFailedLayers().add(CharacterProfileStreamResult.FailedLayer.builder()
+                            .layerNo(layerNo)
+                            .layerCode(skillCode)
+                            .errorMessage(errMsg)
+                            .build());
+                    send(emitter, "layer_failed", Map.of(
+                            "layer", layerNo,
+                            "skillCode", skillCode,
+                            "error", errMsg));
+                    continue;
+                }
+
+                // Schema 校验
+                String aiJson = finalJsonRef.get();
+                List<String> violations = schemaValidator.collectViolations(schemaLevel, aiJson);
+                if (!violations.isEmpty()) {
+                    String head = aiJson != null && aiJson.length() > 300 ? aiJson.substring(0, 300) + "..." : aiJson;
+                    log.warn("[Stream] Layer {} 校验失败, raw head={}", layerNo, head);
+                    result.getFailedLayers().add(CharacterProfileStreamResult.FailedLayer.builder()
+                            .layerNo(layerNo)
+                            .layerCode(skillCode)
+                            .errorMessage("Schema validation failed")
+                            .violations(violations)
+                            .build());
+                    send(emitter, "layer_failed", Map.of(
+                            "layer", layerNo,
+                            "skillCode", skillCode,
+                            "violations", violations));
+                    continue;
+                }
+
+                // 成功：本层进入 contextLayers，下一层可见
+                result.getGeneratedLayers().put(layerNo, aiJson);
+                contextLayers.put(outputKey, aiJson);
+
+                send(emitter, "layer_done", Map.of(
+                        "layer", layerNo,
+                        "skillCode", skillCode,
+                        "json", aiJson,
+                        "promptTokens", promptTokRef.get(),
+                        "completionTokens", completionTokRef.get()));
+
+            } // end for 5 layers
 
             int totalLayers = LAYER_SKILL_CODES.length;
             int generatedCount = result.getGeneratedLayers().size();
@@ -162,9 +233,13 @@ public class CharacterProfileStreamController extends BaseController {
                     "failedCount", result.getFailedLayers().size()));
             emitter.complete();
 
-        } catch (IOException e) {
+        } catch (InterruptedException ie) {
+            log.error("[Stream] 主线程被中断", ie);
+            Thread.currentThread().interrupt();
+            try { emitter.completeWithError(ie); } catch (Exception ignored) {}
+        } catch (Exception e) {
             log.error("[Stream] SSE 推送失败", e);
-            emitter.completeWithError(e);
+            try { emitter.completeWithError(e); } catch (Exception ignored) {}
         }
     }
 
@@ -199,8 +274,22 @@ public class CharacterProfileStreamController extends BaseController {
         return vars;
     }
 
-    private void send(SseEmitter emitter, String eventName, Object data) throws IOException {
-        emitter.send(SseEmitter.event().name(eventName).data(data));
+    /**
+     * 自定义事件名推送（不抛 IOException，避免异步线程被打断导致整个流异常终止）。
+     */
+    private void send(SseEmitter emitter, String eventName, Object data) {
+        try {
+            // P4 D-14 真数据 E2E 修复：data 改成 JSON 字符串 + APPLICATION_JSON，
+            // 避免 Spring 找 LinkedHashMap converter 失败导致整个 SSE 流崩
+            String payload = (data instanceof String) ? (String) data
+                    : new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(data);
+            emitter.send(SseEmitter.event()
+                    .name(eventName)
+                    .id(String.valueOf(System.nanoTime()))
+                    .data(payload, org.springframework.http.MediaType.APPLICATION_JSON));
+        } catch (Exception e) {
+            log.warn("[Stream] send({}) 失败: {}", eventName, e.toString());
+        }
     }
 
     /**
