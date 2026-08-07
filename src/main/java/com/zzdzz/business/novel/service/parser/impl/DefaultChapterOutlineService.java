@@ -1,0 +1,275 @@
+package com.zzdzz.business.novel.service.parser.impl;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.zzdzz.ai.skill.engine.SkillEngine;
+import com.zzdzz.ai.skill.model.SkillRequest;
+import com.zzdzz.ai.skill.model.SkillResponse;
+import com.zzdzz.business.novel.persistence.entity.NovelMaterialDO;
+import com.zzdzz.business.novel.persistence.entity.NovelParseChapterDO;
+import com.zzdzz.business.novel.persistence.entity.NovelParseJobDO;
+import com.zzdzz.business.novel.persistence.mapper.NovelMaterialMapper;
+import com.zzdzz.business.novel.persistence.mapper.NovelParseChapterMapper;
+import com.zzdzz.business.novel.service.parser.ChapterOutlineService;
+import com.zzdzz.business.novel.service.parser.internal.AbstractParseStageService;
+import com.zzdzz.business.novel.service.parser.internal.BackoffRetry;
+import com.zzdzz.business.novel.service.parser.internal.ChapterOutlineContext;
+import com.zzdzz.business.novel.service.parser.internal.ParseEventPublisher;
+import com.zzdzz.business.novel.service.parser.internal.ParseStage;
+import com.zzdzz.business.novel.service.parser.internal.RagContextBuilder;
+import com.zzdzz.business.novel.service.parser.internal.StageExecutionResult;
+import com.zzdzz.business.novel.persistence.mapper.NovelParseJobMapper;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * 默认章纲生成服务（M2.3）。
+ *
+ * <h2>职责</h2>
+ * <p>阶段②：逐章调 LLM 生成章纲 → 写 {@code material(type=CHAPTER_OUTLINE)} → 关联 {@code chapter.outline_id}。</p>
+ *
+ * <h2>核心流程</h2>
+ * <pre>
+ *   ① 加载待处理章节（outline_status IN (0,3) → 待生成 / 失败重试）
+ *   ② 对每章：
+ *      a. RagContextBuilder.build() — 按字数动态选上下文策略
+ *      b. SkillEngine.invoke(novel.parse.chapter-outline.v1, ctx) — LLM 调用
+ *      c. 失败时 BackoffRetry 重试 3 次（1s/2s/4s + ±20% 抖动）
+ *      d. 成功 → materialMapper.insert() → 回填 outline_id → outline_status=2
+ *      e. 3 次仍失败 → outline_status=3 + outline_error，partial success 继续下一章
+ *   ③ 进度推送（STAGE_PROGRESS / CHAPTER_DONE）
+ * </pre>
+ *
+ * <h2>Partial Success</h2>
+ * <p>部分章节失败不算任务失败，整体任务进入下一阶段（{@link ParseStage#CHARACTER_EXTRACT}），
+ * 失败的章节在用户后续手工触发"重试该章节"时再处理（M2.5）。</p>
+ *
+ * <h2>Skill 注册</h2>
+ * <p>{@link #SKILL_CODE}（{@code novel.parse.chapter-outline.v1}）的注册留给 M2.5 统一处理，
+ * M2.3 测试用 mock {@link SkillEngine} 避免数据库依赖。</p>
+ *
+ * @author novel-generator
+ * @since 2026-08-08
+ */
+@Slf4j
+@Service
+public class DefaultChapterOutlineService extends AbstractParseStageService
+        implements ChapterOutlineService {
+
+    /** 解析专用章纲 skill code（M2.5 注册到 {@code ai_skill_definition}） */
+    public static final String SKILL_CODE = "novel.parse.chapter-outline.v1";
+
+    /** material.type 枚举值（与 DDL init-200 source_type 对齐） */
+    public static final String MATERIAL_TYPE_CHAPTER_OUTLINE = "CHAPTER_OUTLINE";
+
+    /** material.sourceType（M2 章纲来源） */
+    public static final String SOURCE_TYPE_NOVEL_PARSE = "NOVEL_PARSE";
+
+    /**
+     * 初始退避毫秒（生产 1000ms；单元测试可设为 1ms 加速）。
+     */
+    public long initialBackoffMs = BackoffRetry.DEFAULT_INITIAL_BACKOFF_MS;
+
+    private final NovelParseChapterMapper chapterMapper;
+    private final NovelMaterialMapper materialMapper;
+    private final SkillEngine skillEngine;
+    private final RagContextBuilder ragContextBuilder;
+
+    public DefaultChapterOutlineService(
+            NovelParseJobMapper jobMapper,
+            ParseEventPublisher eventPublisher,
+            NovelParseChapterMapper chapterMapper,
+            NovelMaterialMapper materialMapper,
+            SkillEngine skillEngine,
+            RagContextBuilder ragContextBuilder) {
+        super(jobMapper, eventPublisher);
+        this.chapterMapper = chapterMapper;
+        this.materialMapper = materialMapper;
+        this.skillEngine = skillEngine;
+        this.ragContextBuilder = ragContextBuilder;
+    }
+
+    @Override
+    protected ParseStage currentStage() {
+        return ParseStage.CHAPTER_OUTLINE;
+    }
+
+    @Override
+    protected ParseStage nextStageOnSuccess() {
+        return ParseStage.CHARACTER_EXTRACT;
+    }
+
+    @Override
+    public StageExecutionResult doExecute(NovelParseJobDO job) {
+        long jobId = job.getId();
+        // ① 加载待处理章节（outline_status=0 待生成 / =3 失败重试）
+        List<NovelParseChapterDO> chapters = chapterMapper.selectList(
+                new LambdaQueryWrapper<NovelParseChapterDO>()
+                        .eq(NovelParseChapterDO::getJobId, jobId)
+                        .in(NovelParseChapterDO::getOutlineStatus, 0, 3)
+                        .orderByAsc(NovelParseChapterDO::getChapterIndex)
+        );
+        if (chapters.isEmpty()) {
+            log.warn("[Outline] jobId={} 无待处理章节，跳过章纲生成", jobId);
+            return StageExecutionResult.success();
+        }
+
+        int total = chapters.size();
+        AtomicInteger successCount = new AtomicInteger(0);
+        AtomicInteger failCount = new AtomicInteger(0);
+
+        for (int i = 0; i < chapters.size(); i++) {
+            NovelParseChapterDO chapter = chapters.get(i);
+            ChapterOutlineContext ctx = ragContextBuilder.build(chapter);
+
+            try {
+                String outline = generateOutlineWithRetry(ctx, jobId, chapter.getId(), initialBackoffMs);
+                if (outline != null && !outline.isBlank()) {
+                    Long materialId = writeOutlineMaterial(job, chapter, outline);
+                    markChapterSuccess(chapter.getId(), materialId, outline);
+                    successCount.incrementAndGet();
+                    eventPublisher.publishChapterDone(
+                            jobId, ParseStage.CHAPTER_OUTLINE,
+                            chapter.getId(), chapter.getChapterIndex(), "SUCCESS");
+                } else {
+                    markChapterFailed(chapter, "EMPTY_RESPONSE", "LLM 返回空内容");
+                    failCount.incrementAndGet();
+                }
+            } catch (Exception e) {
+                log.error("[Outline] jobId={} chapterId={} 生成失败：{}",
+                        jobId, chapter.getId(), e.getMessage());
+                markChapterFailed(chapter, "OUTLINE_GEN_FAILED", e.getMessage());
+                failCount.incrementAndGet();
+            }
+
+            int processed = i + 1;
+            eventPublisher.publishStageProgress(
+                    jobId, ParseStage.CHAPTER_OUTLINE,
+                    processed, total,
+                    String.format("章纲进度 %d/%d (成功 %d 失败 %d)", processed, total, successCount.get(), failCount.get()));
+        }
+
+        // partial success 视为任务成功，进入下一阶段
+        log.info("[Outline] jobId={} 完成：成功 {} 章，失败 {} 章", jobId, successCount.get(), failCount.get());
+        return StageExecutionResult.success();
+    }
+
+    /**
+     * 单章 LLM 调用 + 指数退避 3 次。
+     *
+     * @param initialBackoffMs 初始退避毫秒（生产 1000ms，单元测试可传 1ms）
+     */
+    String generateOutlineWithRetry(ChapterOutlineContext ctx, long jobId, long chapterId, long initialBackoffMs) throws Exception {
+        return BackoffRetry.execute(
+                () -> invokeSkillOnce(ctx, jobId, chapterId),
+                BackoffRetry.DEFAULT_MAX_ATTEMPTS,
+                initialBackoffMs,
+                this::isRetryable,
+                null
+        );
+    }
+
+    /**
+     * 兼容旧调用：默认 1000ms 退避。
+     */
+    String generateOutlineWithRetry(ChapterOutlineContext ctx, long jobId, long chapterId) throws Exception {
+        return generateOutlineWithRetry(ctx, jobId, chapterId, BackoffRetry.DEFAULT_INITIAL_BACKOFF_MS);
+    }
+
+    /**
+     * 单次 skill 调用（构造 prompt vars + 调 LLM + 解析结果）。
+     *
+     * <p>SkillRequest 设计：</p>
+     * <ul>
+     *   <li>{@code skillCode} = {@link #SKILL_CODE}</li>
+     *   <li>{@code userInput} = 章节正文（chapterContent）</li>
+     *   <li>{@code vars} = 模板变量（chapterTitle / chapterIndex / ragContext / headLines / tailLines）</li>
+     * </ul>
+     */
+    String invokeSkillOnce(ChapterOutlineContext ctx, long jobId, long chapterId) {
+        NovelParseChapterDO ch = ctx.chapter();
+        SkillRequest request = SkillRequest.builder()
+                .skillCode(SKILL_CODE)
+                .userInput(ch.getChapterContent() == null ? "" : ch.getChapterContent())
+                .var("chapterTitle", ch.getChapterTitle() == null ? "" : ch.getChapterTitle())
+                .var("chapterIndex", String.valueOf(ch.getChapterIndex()))
+                .var("charCount", String.valueOf(ctx.charCount()))
+                .var("includeHeadTail", String.valueOf(ctx.includeHeadTail()))
+                .var("ragContext", String.join("\n\n", ctx.ragContext()))
+                .var("headLines", ctx.headLines() == null ? "" : ctx.headLines())
+                .var("tailLines", ctx.tailLines() == null ? "" : ctx.tailLines())
+                .build();
+        SkillResponse response = skillEngine.invoke(request);
+        if (response == null || response.getContent() == null || response.getContent().isBlank()) {
+            throw new RuntimeException("Skill returned empty response (temporarily unavailable, will retry)");
+        }
+        return response.getContent();
+    }
+
+    /**
+     * 写章纲到 material 表。
+     */
+    Long writeOutlineMaterial(NovelParseJobDO job, NovelParseChapterDO chapter, String outline) {
+        NovelMaterialDO material = new NovelMaterialDO();
+        material.setProjectId(job.getProjectId());
+        material.setType(MATERIAL_TYPE_CHAPTER_OUTLINE);
+        material.setTitle("第" + chapter.getChapterIndex() + "章 " + chapter.getChapterTitle() + " - 章纲");
+        material.setContent(outline);
+        material.setSourceType(SOURCE_TYPE_NOVEL_PARSE);
+        material.setStatus((short) 0);  // 草稿
+        material.setUseCount(0);
+        materialMapper.insert(material);
+        return material.getId();
+    }
+
+    /**
+     * 标记章节章纲生成成功。
+     */
+    private void markChapterSuccess(Long chapterId, Long materialId, String outline) {
+        NovelParseChapterDO update = new NovelParseChapterDO();
+        update.setId(chapterId);
+        update.setOutlineId(materialId);
+        update.setOutlineStatus((short) 2);
+        update.setOutlineContent(outline);
+        update.setOutlineGeneratedTime(OffsetDateTime.now());
+        update.setOutlineError(null);
+        chapterMapper.updateById(update);
+    }
+
+    /**
+     * 标记章节章纲生成失败。
+     */
+    private void markChapterFailed(NovelParseChapterDO chapter, String errorCode, String errorMessage) {
+        NovelParseChapterDO update = new NovelParseChapterDO();
+        update.setId(chapter.getId());
+        update.setOutlineStatus((short) 3);
+        update.setOutlineError(errorCode + ": " + errorMessage);
+        chapterMapper.updateById(update);
+        eventPublisher.publishChapterDone(
+                chapter.getJobId(),
+                ParseStage.CHAPTER_OUTLINE,
+                chapter.getId(), chapter.getChapterIndex(), "FAILED");
+    }
+
+    /**
+     * 判断异常是否可重试。
+     *
+     * <p>可重试：网络超时、限流（429）、LLM 临时不可用。
+     * 不可重试：参数错误、权限拒绝、内容审核拒绝。</p>
+     */
+    boolean isRetryable(Throwable e) {
+        if (e == null) return false;
+        String msg = e.getMessage();
+        if (msg == null) return true;
+        String lower = msg.toLowerCase();
+        return lower.contains("timeout")
+                || lower.contains("rate limit")
+                || lower.contains("429")
+                || lower.contains("503")
+                || lower.contains("temporarily")
+                || lower.contains("connection");
+    }
+}
