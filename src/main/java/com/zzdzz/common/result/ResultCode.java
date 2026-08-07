@@ -127,6 +127,15 @@ public enum ResultCode {
     NOVEL_CHAPTER_NOT_FOUND(6007, "章节不存在"),
     NOVEL_CHAPTER_VERSION_NOT_FOUND(6008, "章节版本快照不存在"),
 
+    // ============================================================
+    // 60xx P4 解析业务（M2.7 新增 - 详见 docs/plans/2026-08-08-novel-parser-design.md）
+    // ============================================================
+    NOVEL_PARSE_JOB_NOT_FOUND(6009, "解析任务不存在"),
+    NOVEL_PARSE_CHAPTER_NOT_FOUND(6010, "解析章节不存在"),
+    NOVEL_PARSE_CHARACTER_NOT_FOUND(6011, "解析人物不存在"),
+    NOVEL_PARSE_LOG_NOT_FOUND(6012, "解析日志不存在"),
+    NOVEL_PARSE_RAG_NOT_FOUND(6013, "解析 RAG 索引不存在"),
+
     // 61xx 生成失败
     NOVEL_OUTLINE_GENERATION_FAILED(6101, "大纲生成失败"),
     NOVEL_CHAPTER_OUTLINE_GENERATION_FAILED(6102, "细纲生成失败"),
@@ -134,17 +143,40 @@ public enum ResultCode {
     NOVEL_CHARACTER_GENERATION_FAILED(6104, "角色生成失败"),
     NOVEL_WORLDVIEW_GENERATION_FAILED(6105, "世界观生成失败"),
 
+    // ============================================================
+    // 61xx P4 解析生成失败（M2.7 新增）
+    // ============================================================
+    NOVEL_PARSE_FILE_INVALID(6106, "上传文件无效（空文件 / 编码失败 / 超大）"),
+    NOVEL_PARSE_GENERATION_FAILED(6107, "解析生成失败（LLM 多次重试仍失败）"),
+    NOVEL_PARSE_OUTLINE_FAILED(6108, "章纲生成失败"),
+    NOVEL_PARSE_CHARACTER_EXTRACT_FAILED(6109, "人物抽取失败"),
+    NOVEL_PARSE_BOOK_OUTLINE_FAILED(6110, "全书大纲生成失败"),
+    NOVEL_PARSE_AGGREGATE_FAILED(6111, "跨章聚合失败"),
+
     // 62xx 业务状态 / 版本管理
     NOVEL_INVALID_STATUS_TRANSITION(6201, "非法的业务状态流转"),
     NOVEL_VERSION_ROLLBACK_FAILED(6202, "版本回滚失败"),
     NOVEL_VERSION_DUPLICATE_TAG(6203, "版本标签已存在"),
     NOVEL_OUTLINE_GENERATING_CONFLICT(6204, "大纲正在生成中，请稍后再试"),
 
+    // ============================================================
+    // 62xx P4 解析业务状态（M2.7 新增）
+    // ============================================================
+    NOVEL_PARSE_JOB_INVALID_STATE(6205, "解析任务当前状态不允许此操作"),
+    NOVEL_PARSE_REVIEW_TIMEOUT(6206, "审核倒计时已超时"),
+    NOVEL_PARSE_STAGE_FAILED(6207, "解析阶段执行失败"),
+
     // 63xx 权限 / 校验
     NOVEL_PROJECT_ACCESS_DENIED(6301, "无权访问该项目"),
     NOVEL_CHAPTER_PUBLISHED_LOCKED(6302, "已发布章节不可修改"),
     NOVEL_WORLDVIEW_INCOMPLETE(6303, "世界观未填写完整，无法生成大纲"),
     NOVEL_CHARACTER_INCOMPLETE(6304, "角色设定未填写完整，无法生成章节"),
+
+    // ============================================================
+    // 63xx P4 解析权限/校验（M2.7 新增）
+    // ============================================================
+    NOVEL_PARSE_CHAPTER_LIMIT_EXCEEDED(6305, "解析章节数超过上限"),
+    NOVEL_PARSE_FILE_TOO_LARGE(6306, "解析文件过大（超过限制）"),
 
     // ============================================================
     // 66xx 4 层人设结构校验（P4-now 2026-08-02 新增，详见
