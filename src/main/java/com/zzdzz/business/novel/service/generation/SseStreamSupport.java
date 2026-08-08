@@ -102,4 +102,39 @@ public final class SseStreamSupport {
             try { emitter.completeWithError(e); } catch (Exception ignored) {}
         }
     }
+
+    /**
+     * 通用事件推送（解析场景用，M2.6 新增）。
+     *
+     * @param emitter    SSE 推送通道
+     * @param eventName  事件名（如 STAGE_START / STAGE_PROGRESS / CHAPTER_DONE / REVIEW_WAIT / REVIEW_ACTION / ERROR / DONE）
+     * @param payload    事件 payload（任意可序列化对象）
+     * @param sequenceNo 事件序号（用于断线重放）
+     */
+    public static void sendEvent(SseEmitter emitter, String eventName, Object payload, Long sequenceNo) {
+        try {
+            Map<String, Object> wrapped = new LinkedHashMap<>();
+            wrapped.put("sequenceNo", sequenceNo);
+            wrapped.put("event", eventName);
+            wrapped.put("payload", payload == null ? Map.of() : payload);
+            emitter.send(SseEmitter.event()
+                    .name(eventName.toLowerCase())
+                    .id(String.valueOf(sequenceNo == null ? System.nanoTime() : sequenceNo))
+                    .data(MAPPER.writeValueAsString(wrapped), org.springframework.http.MediaType.APPLICATION_JSON));
+        } catch (IOException | IllegalStateException e) {
+            log.warn("[SSE] sendEvent 失败 event={} seq={}: {}", eventName, sequenceNo, e.toString());
+            try { emitter.completeWithError(e); } catch (Exception ignored) {}
+        }
+    }
+
+    /**
+     * SSE 完成（正常结束）。M2.6 新增，用于 DONE 事件后调用。
+     */
+    public static void sendComplete(SseEmitter emitter) {
+        try {
+            emitter.complete();
+        } catch (Exception e) {
+            log.warn("[SSE] sendComplete 失败: {}", e.toString());
+        }
+    }
 }
