@@ -5,7 +5,7 @@
 #
 # 关键约定：
 #   1. 直接复用主 application.yml 的 PostgreSQL 连接（用户本地真实 PG）
-#   2. spring.sql.init.mode=never 防止测试期重复执行 init.sql
+#   2. spring.sql.init.mode=always 让测试期自动补建缺失表（兜底）
 #   3. 测试只覆盖 AI 段 YAML，不覆盖 DB 连接（让真实 PG 生效）
 #   4. AI 段使用 mock 值，避免触发真实 LLM 调用
 # ============================================================
@@ -13,11 +13,19 @@
 # 数据库连接：完全复用 application.yml + 环境变量
 # (不写则继承 application.yml 的 PostgreSQL 配置)
 
-# 不要让 Spring 自动执行 init.sql（用户已手工执行过）
+# 让 Spring 自动执行 DDL（test 环境首次运行建表；后续 noop）
 spring:
   sql:
     init:
-      mode: never
+      mode: always
+      continue-on-error: true
+      schema-locations:
+        - classpath:db/init/init-100-novel-tables.sql
+        - classpath:db/init/init-200-material-tables.sql
+        - classpath:db/init/init-300-workflow-tables.sql
+        - classpath:db/init/init-350-novel-parse-tables.sql
+        - classpath:db/migrate/init-355-add-parse-outline-id.sql
+        - classpath:db/migrate/init-356-add-parse-job-times.sql
 
 # ============================================================
 # AI 段：测试专用 mock 配置（避免调真实 LLM）
