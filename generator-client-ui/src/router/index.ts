@@ -22,6 +22,12 @@ const routes: RouteRecordRaw[] = [
 
   // 其他
   { path: '/generate', name: 'NovelGenerate', component: () => import('@/views/NovelGenerate.vue'), meta: { title: '小说生成' } },
+
+  // P4 小说解析（M2.8）
+  { path: '/client/parse/upload',          name: 'ParseUpload',          component: () => import('@/views/ParseUpload.vue'),  meta: { title: '小说解析 · 上传',     permission: 'novel:parser:list' } },
+  { path: '/client/parse/progress/:jobId', name: 'ParseProgress',        component: () => import('@/views/ParseProgress.vue'), meta: { title: '小说解析 · 进度',     permission: 'novel:parser:stream' } },
+  { path: '/client/parse/result/:jobId',   name: 'ParseResult',          component: () => import('@/views/ParseResult.vue'),   meta: { title: '小说解析 · 结果',     permission: 'novel:parser:get' } },
+
   { path: '/about', name: 'About', component: () => import('@/views/About.vue'), meta: { title: '关于' } },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ]

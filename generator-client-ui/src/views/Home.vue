@@ -26,6 +26,7 @@ const CARDS: Card[] = [
   { path: '/my/materials',        title: '素材库',  desc: '11 类目素材（设定 / 物品 / 势力 / 事件 …）',    icon: Coin,      permission: 'novel:my-material:list',        color: '#9b59b6' },
   { path: '/ai-chat-lab',         title: 'AI 对话实验室', desc: '自由对话 LLM（多模型路由）',                  icon: ChatDotRound, permission: 'novel:my-ai-chat:invoke',    color: '#16a085' },
   { path: '/my/skill',            title: 'Skill 库（只读）', desc: '查看全局 Skill 提示词模板（不可修改）',       icon: MagicStick, permission: 'novel:my-skill:list',           color: '#d35400' },
+  { path: '/client/parse/upload', title: '小说解析（P4）', desc: '导入 TXT → 自动切章 + 章纲 + 人物 + 全书大纲', icon: Upload,      permission: 'novel:parser:list',            color: '#e74c3c' },
 ]
 
 const visibleCards = ref<Card[]>([])
