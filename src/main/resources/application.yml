@@ -131,7 +131,7 @@ ai:
   llm:
     client:
       connect-timeout-millis: 5000
-      read-timeout-millis: 60000
+      read-timeout-millis: 600000  # 2026-08-09: MiniMax 25万字聚合 latency 180s+，从 60s 提到 600s
       max-retries: 2
       retry-backoff-millis: 500
       user-agent: "lisay-govel-generator-ai/1.0"

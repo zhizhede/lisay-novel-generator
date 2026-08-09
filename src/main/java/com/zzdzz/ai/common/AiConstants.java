@@ -64,8 +64,14 @@ public final class AiConstants {
     /** 模板变量占位符正则：${varName} */
     public static final String TEMPLATE_VAR_PATTERN = "\\$\\{([a-zA-Z_][a-zA-Z0-9_]*)\\}";
 
-    /** 单次 userInput 最大字符数（InputLengthGuard 使用） */
-    public static final int MAX_USER_INPUT_CHARS = 4_000;
+    /** 单次 userInput 最大字符数（InputLengthGuard 使用）。
+     *
+     * <p>2026-08-09 上调：从 4_000 → 100_000。原因：解析流水线章节正文单章 5 万字，
+     * 旧限制触发 4330 "userInput 超长" 拒绝，导致整个 Pipeline 失败。
+     * 100_000 足够覆盖单章 5 万字 + buffer；普通 chat 入口不会主动传 100K 文本，影响极小。
+     * 真正限制应交给 LLM 模型的 max_tokens（见 llm_params）。</p>
+     */
+    public static final int MAX_USER_INPUT_CHARS = 300_000;  // 2026-08-09: BOOK_OUTLINE 输入 5 章正文 108127 > 100000，从 10万提到 30万
 
     /** 系统 prompt 渲染后最大字符数（ContextBuilder 校验） */
     public static final int MAX_SYSTEM_PROMPT_CHARS = 8_000;
@@ -88,5 +94,5 @@ public final class AiConstants {
      * <p>校验报告优化建议 #4：防止超长剧本生成请求卡死 Tomcat 线程。
      * 超时后抛出 {@code SkillExecutionException(AI_RUNTIME_UNEXPECTED)}。
      */
-    public static final long SKILL_GLOBAL_TIMEOUT_MILLIS = 60_000L;
+    public static final long SKILL_GLOBAL_TIMEOUT_MILLIS = 600_000L;
 }

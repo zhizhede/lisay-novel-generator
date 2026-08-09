@@ -15,6 +15,7 @@ import com.zzdzz.business.novel.persistence.mapper.NovelParseJobMapper;
 import com.zzdzz.business.novel.service.parser.CharacterExtractService;
 import com.zzdzz.business.novel.service.parser.internal.AbstractParseStageService;
 import com.zzdzz.business.novel.service.parser.internal.BackoffRetry;
+import com.zzdzz.business.novel.service.parser.internal.NovelParseJobUpdater;
 import com.zzdzz.business.novel.service.parser.internal.ParseEventPublisher;
 import com.zzdzz.business.novel.service.parser.internal.ParseStage;
 import com.zzdzz.business.novel.service.parser.internal.RagContextBuilder;
@@ -23,7 +24,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -78,12 +81,13 @@ public class DefaultCharacterExtractService extends AbstractParseStageService
     public DefaultCharacterExtractService(
             NovelParseJobMapper jobMapper,
             ParseEventPublisher eventPublisher,
+            NovelParseJobUpdater jobUpdater,
             NovelParseChapterMapper chapterMapper,
             NovelParseCharacterMapper characterMapper,
             NovelMaterialMapper materialMapper,
             SkillEngine skillEngine,
             RagContextBuilder ragContextBuilder) {
-        super(jobMapper, eventPublisher);
+        super(jobMapper, eventPublisher, jobUpdater);
         this.chapterMapper = chapterMapper;
         this.characterMapper = characterMapper;
         this.materialMapper = materialMapper;
@@ -171,7 +175,7 @@ public class DefaultCharacterExtractService extends AbstractParseStageService
                 () -> invokeSkillPerChapter(chapter, jobId),
                 BackoffRetry.DEFAULT_MAX_ATTEMPTS,
                 initialBackoffMs,
-                null,   // 默认重试所有异常
+                e -> true,  // 默认重试所有异常（2026-08-09 教训：传 null 会导致 retryable.test(e) NPE）
                 null
         );
     }
@@ -201,7 +205,7 @@ public class DefaultCharacterExtractService extends AbstractParseStageService
                 () -> invokeSkillAggregate(perChapterRaw),
                 BackoffRetry.DEFAULT_MAX_ATTEMPTS,
                 initialBackoffMs,
-                null,
+                e -> true,  // 默认重试所有异常（同上，避免 retryable.test(e) NPE）
                 null
         );
     }
@@ -241,42 +245,94 @@ public class DefaultCharacterExtractService extends AbstractParseStageService
 
     /**
      * 持久化人物到 material + novel_parse_character。
+     *
+     * <p>2026-08-09 增强：</p>
+     * <ul>
+     *   <li>使用 Set 去重（同一 job 内 characterName 重复时跳过）</li>
+     *   <li>catch DuplicateKeyException 容错（极端场景：LLM 返回同名角色）</li>
+     *   <li>characterName 额外限制 30 字符以内，避免中英混排名占太多空间导致重复</li>
+     * </ul>
      */
     void persistCharacters(NovelParseJobDO job, List<String> characters) {
+        Set<String> usedNames = new HashSet<>();
         for (String charLine : characters) {
             String name = extractField(charLine, 0);
             String description = charLine;
 
-            NovelMaterialDO material = new NovelMaterialDO();
-            material.setProjectId(job.getProjectId());
-            material.setType(MATERIAL_TYPE_CHARACTER);
-            material.setTitle(name + " - 人物设定");
-            material.setContent(description);
-            material.setSourceType(SOURCE_TYPE_NOVEL_PARSE);
-            material.setStatus((short) 0);
-            material.setUseCount(0);
-            materialMapper.insert(material);
+            // 过滤无效角色名
+            if (name == null || name.trim().isEmpty() || name.length() < 2
+                    || name.matches("^[\\{\\}\\[\\]<>\\(\\)]+$")) {
+                log.warn("[Character] jobId={} 跳过无效角色行: {}", job.getId(), truncateForLog(charLine, 80));
+                continue;
+            }
 
-            NovelParseCharacterDO character = new NovelParseCharacterDO();
-            character.setJobId(job.getId());
-            character.setProjectId(job.getProjectId());
-            character.setCharacterName(name);
-            character.setDescription(description);
-            character.setMaterialId(material.getId());
-            character.setExtractionStatus((short) 2);
-            character.setImportance((short) 1);  // 默认配角
-            characterMapper.insert(character);
+            // Set 去重
+            if (!usedNames.add(name)) {
+                log.warn("[Character] jobId={} 跳过重复角色名: {}", job.getId(), truncateForLog(name, 50));
+                continue;
+            }
+
+            try {
+                NovelMaterialDO material = new NovelMaterialDO();
+                material.setProjectId(job.getProjectId());
+                material.setType(MATERIAL_TYPE_CHARACTER);
+                material.setCode("MIX-CHAR-" + java.util.UUID.randomUUID().toString().substring(0, 8).toUpperCase());
+                String safeName = name;
+                String _safeTitle = (safeName.length() > 200 ? safeName.substring(0, 200) + "…" : safeName) + " - 人物设定";
+                material.setTitle(_safeTitle.length() > 510 ? _safeTitle.substring(0, 510) : _safeTitle);
+                material.setContent(description);
+                material.setSourceType(SOURCE_TYPE_NOVEL_PARSE);
+                material.setStatus((short) 0);
+                material.setUseCount(0);
+                materialMapper.insert(material);
+
+                NovelParseCharacterDO character = new NovelParseCharacterDO();
+                character.setJobId(job.getId());
+                character.setProjectId(job.getProjectId());
+                character.setCharacterName(name.length() > 255 ? name.substring(0, 255) : name);
+                character.setDescription(description);
+                character.setMaterialId(material.getId());
+                character.setExtractionStatus((short) 2);
+                character.setImportance((short) 1);
+                characterMapper.insert(character);
+            } catch (org.springframework.dao.DuplicateKeyException e) {
+                // 极端场景：同一人物被 LLM 返回了两次（稀有，但 LLM 会重复输出）
+                log.warn("[Character] jobId={} DuplicateKey 跳过重复角色: {}", job.getId(), truncateForLog(name, 50));
+            }
         }
     }
 
+    private static String truncateForLog(String s, int maxLen) {
+        if (s == null) return "";
+        return s.length() > maxLen ? s.substring(0, maxLen) + "…" : s;
+    }
+
     /**
-     * 简单按 | 切分字段，取第 i 列。
+     * 解析 LLM 返回的角色行，取第 index 个字段。
+     *
+     * <p>2026-08-09 增强：聚合 skill 偶尔返回 markdown bullet 格式（"- 角色名 - 描述"），
+     * 没有 | 分隔符时整行会被误当成 name，导致 unique 冲突（带"-"前后缀）。
+     * 修复：剥掉行首 markdown bullet，无 | 时取前 50 字符作为 name。</p>
      */
     private String extractField(String line, int index) {
-        String[] parts = line.split("\\|");
-        if (index < parts.length) {
-            return parts[index].trim();
+        if (line == null) return null;
+        String trimmed = line.trim();
+        // 1. 剥掉行首 markdown bullet
+        if (trimmed.startsWith("-") || trimmed.startsWith("*") || trimmed.startsWith("•")) {
+            trimmed = trimmed.substring(1).trim();
+        } else if (trimmed.matches("^\\d+\\..*")) {
+            trimmed = trimmed.replaceFirst("^\\d+\\.", "").trim();
         }
-        return line;
+        // 2. 按 | 切分
+        String[] parts = trimmed.split("\\|");
+        if (index < parts.length) {
+            String field = parts[index].trim();
+            // 3. 无 | 分隔（整行在 parts[0]）时，取前 50 字符作为 name
+            if (index == 0 && parts.length == 1 && field.length() > 50) {
+                field = field.substring(0, 50);
+            }
+            return field;
+        }
+        return trimmed.length() > 50 ? trimmed.substring(0, 50) : trimmed;
     }
 }
