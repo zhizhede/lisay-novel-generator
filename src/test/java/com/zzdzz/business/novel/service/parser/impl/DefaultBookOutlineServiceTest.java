@@ -11,6 +11,7 @@ import com.zzdzz.business.novel.persistence.mapper.NovelMaterialMapper;
 import com.zzdzz.business.novel.persistence.mapper.NovelParseChapterMapper;
 import com.zzdzz.business.novel.persistence.mapper.NovelParseCharacterMapper;
 import com.zzdzz.business.novel.persistence.mapper.NovelParseJobMapper;
+import com.zzdzz.business.novel.service.parser.internal.NovelParseJobUpdater;
 import com.zzdzz.business.novel.service.parser.internal.ParseEventPublisher;
 import com.zzdzz.business.novel.service.parser.internal.StageExecutionResult;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,6 +38,7 @@ class DefaultBookOutlineServiceTest {
     private NovelParseJobMapper jobMapper;
     private SkillEngine skillEngine;
     private ParseEventPublisher eventPublisher;
+    private NovelParseJobUpdater jobUpdater;
     private DefaultBookOutlineService service;
 
     @BeforeEach
@@ -47,9 +49,10 @@ class DefaultBookOutlineServiceTest {
         jobMapper = mock(NovelParseJobMapper.class);
         skillEngine = mock(SkillEngine.class);
         eventPublisher = mock(ParseEventPublisher.class);
+        jobUpdater = mock(NovelParseJobUpdater.class);
 
         service = new DefaultBookOutlineService(
-                jobMapper, eventPublisher, chapterMapper, characterMapper,
+                jobMapper, eventPublisher, jobUpdater, chapterMapper, characterMapper,
                 materialMapper, skillEngine);
         service.initialBackoffMs = 1L;
     }

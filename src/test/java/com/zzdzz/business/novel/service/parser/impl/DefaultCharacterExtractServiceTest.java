@@ -11,6 +11,7 @@ import com.zzdzz.business.novel.persistence.mapper.NovelMaterialMapper;
 import com.zzdzz.business.novel.persistence.mapper.NovelParseChapterMapper;
 import com.zzdzz.business.novel.persistence.mapper.NovelParseCharacterMapper;
 import com.zzdzz.business.novel.persistence.mapper.NovelParseJobMapper;
+import com.zzdzz.business.novel.service.parser.internal.NovelParseJobUpdater;
 import com.zzdzz.business.novel.service.parser.internal.ParseEventPublisher;
 import com.zzdzz.business.novel.service.parser.internal.ParseStage;
 import com.zzdzz.business.novel.service.parser.internal.RagContextBuilder;
@@ -40,6 +41,7 @@ class DefaultCharacterExtractServiceTest {
     private SkillEngine skillEngine;
     private RagContextBuilder ragContextBuilder;
     private ParseEventPublisher eventPublisher;
+    private NovelParseJobUpdater jobUpdater;
     private DefaultCharacterExtractService service;
 
     @BeforeEach
@@ -51,9 +53,10 @@ class DefaultCharacterExtractServiceTest {
         skillEngine = mock(SkillEngine.class);
         ragContextBuilder = mock(RagContextBuilder.class);
         eventPublisher = mock(ParseEventPublisher.class);
+        jobUpdater = mock(NovelParseJobUpdater.class);
 
         service = new DefaultCharacterExtractService(
-                jobMapper, eventPublisher, chapterMapper, characterMapper,
+                jobMapper, eventPublisher, jobUpdater, chapterMapper, characterMapper,
                 materialMapper, skillEngine, ragContextBuilder);
         service.initialBackoffMs = 1L;
     }

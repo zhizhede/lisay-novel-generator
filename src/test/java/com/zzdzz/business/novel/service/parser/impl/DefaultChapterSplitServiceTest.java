@@ -6,6 +6,7 @@ import com.zzdzz.business.novel.persistence.entity.NovelParseJobDO;
 import com.zzdzz.business.novel.persistence.mapper.NovelParseChapterMapper;
 import com.zzdzz.business.novel.persistence.mapper.NovelParseJobMapper;
 import com.zzdzz.business.novel.service.parser.internal.ChapterMatch;
+import com.zzdzz.business.novel.service.parser.internal.NovelParseJobUpdater;
 import com.zzdzz.business.novel.service.parser.internal.ParseEventPublisher;
 import com.zzdzz.business.novel.service.parser.internal.ParseStage;
 import com.zzdzz.business.novel.service.parser.internal.StageExecutionResult;
@@ -46,6 +47,7 @@ class DefaultChapterSplitServiceTest {
     private NovelParseJobMapper jobMapper;
     private NovelParseChapterMapper chapterMapper;
     private ParseEventPublisher eventPublisher;
+    private NovelParseJobUpdater jobUpdater;
     private ObjectMapper objectMapper;
     private DefaultChapterSplitService service;
 
@@ -54,8 +56,9 @@ class DefaultChapterSplitServiceTest {
         jobMapper = mock(NovelParseJobMapper.class);
         chapterMapper = mock(NovelParseChapterMapper.class);
         eventPublisher = mock(ParseEventPublisher.class);
+        jobUpdater = mock(NovelParseJobUpdater.class);
         objectMapper = new ObjectMapper();
-        service = new DefaultChapterSplitService(jobMapper, eventPublisher, chapterMapper, objectMapper);
+        service = new DefaultChapterSplitService(jobMapper, eventPublisher, jobUpdater, chapterMapper, objectMapper);
     }
 
     // ===== splitStream 直接测试 =====

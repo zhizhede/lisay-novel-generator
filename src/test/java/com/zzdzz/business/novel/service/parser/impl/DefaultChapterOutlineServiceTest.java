@@ -10,6 +10,7 @@ import com.zzdzz.business.novel.persistence.mapper.NovelMaterialMapper;
 import com.zzdzz.business.novel.persistence.mapper.NovelParseChapterMapper;
 import com.zzdzz.business.novel.persistence.mapper.NovelParseJobMapper;
 import com.zzdzz.business.novel.service.parser.internal.ChapterOutlineContext;
+import com.zzdzz.business.novel.service.parser.internal.NovelParseJobUpdater;
 import com.zzdzz.business.novel.service.parser.internal.ParseEventPublisher;
 import com.zzdzz.business.novel.service.parser.internal.ParseStage;
 import com.zzdzz.business.novel.service.parser.internal.RagContextBuilder;
@@ -39,6 +40,7 @@ class DefaultChapterOutlineServiceTest {
     private SkillEngine skillEngine;
     private RagContextBuilder ragContextBuilder;
     private ParseEventPublisher eventPublisher;
+    private NovelParseJobUpdater jobUpdater;
     private DefaultChapterOutlineService service;
 
     @BeforeEach
@@ -49,6 +51,7 @@ class DefaultChapterOutlineServiceTest {
         skillEngine = mock(SkillEngine.class);
         ragContextBuilder = mock(RagContextBuilder.class);
         eventPublisher = mock(ParseEventPublisher.class);
+        jobUpdater = mock(NovelParseJobUpdater.class);
 
         // mock RagContextBuilder.build 返回简单 context
         when(ragContextBuilder.build(any(NovelParseChapterDO.class))).thenAnswer(inv -> {
@@ -57,7 +60,7 @@ class DefaultChapterOutlineServiceTest {
         });
 
         service = new DefaultChapterOutlineService(
-                jobMapper, eventPublisher, chapterMapper, materialMapper,
+                jobMapper, eventPublisher, jobUpdater, chapterMapper, materialMapper,
                 skillEngine, ragContextBuilder);
         // 测试用 1ms 退避，避免 BackoffRetry 默认 1000ms 拖慢测试
         service.initialBackoffMs = 1L;
