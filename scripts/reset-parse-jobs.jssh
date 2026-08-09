@@ -1,0 +1,19 @@
+Class.forName("org.postgresql.Driver");
+import java.sql.*;
+java.sql.Connection c = DriverManager.getConnection("jdbc:postgresql://localhost:5432/novel_generator", "postgres", "123456");
+c.setAutoCommit(false);
+java.sql.Statement s = c.createStatement();
+int u1 = s.executeUpdate("UPDATE novel_parse_job SET deleted=1, update_time=NOW() WHERE deleted=0 AND project_id=1");
+System.out.println("soft-deleted jobs=" + u1);
+String[] childTables = {"novel_parse_chapter","novel_parse_character","novel_parse_log","novel_parse_chapter_rag"};
+for (String t : childTables) {
+  int u = s.executeUpdate("UPDATE " + t + " SET deleted=1 WHERE deleted=0");
+  System.out.println("soft-deleted " + t + " rows=" + u);
+}
+java.sql.ResultSet rs = s.executeQuery("SELECT id, file_name FROM novel_parse_job WHERE deleted=0 AND project_id=1 ORDER BY id");
+while (rs.next()) {
+  System.out.println("active id=" + rs.getLong(1) + " file=" + rs.getString(2));
+}
+c.commit();
+c.close();
+/exit

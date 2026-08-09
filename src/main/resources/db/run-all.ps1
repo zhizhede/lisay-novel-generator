@@ -52,6 +52,8 @@ $FILES = @(
     'init/init-100-novel-tables.sql',
     'init/init-105-novel-triggers.sql',
     'init/init-110-novel-permissions.sql',
+    'init/init-130-novel-crud-permissions.sql',
+    'init/init-355-parser-permissions.sql',
     'seed/seed-10-provider.sql',
     'seed/seed-20-model.sql',
     'migrate/migrate-10-soft-delete.sql',
