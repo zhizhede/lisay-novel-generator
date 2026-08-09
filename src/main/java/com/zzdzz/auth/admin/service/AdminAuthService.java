@@ -8,6 +8,7 @@ import com.zzdzz.auth.admin.persistence.entity.AdminUserRoleDO;
 import com.zzdzz.auth.admin.persistence.mapper.AdminRoleMapper;
 import com.zzdzz.auth.admin.persistence.mapper.AdminUserMapper;
 import com.zzdzz.auth.admin.persistence.mapper.AdminUserRoleMapper;
+import com.zzdzz.auth.shared.cache.TokenCacheService;
 import com.zzdzz.auth.shared.service.SharedRefreshTokenService;
 import com.zzdzz.common.context.UserContext;
 import com.zzdzz.common.exception.BizException;
@@ -36,6 +37,7 @@ public class AdminAuthService {
     private final JwtUtil jwtUtil;
     private final SharedRefreshTokenService refreshTokenService;
     private final PasswordUtil passwordUtil;
+    private final TokenCacheService tokenCacheService;
 
     public AdminLoginResp login(String username, String password, String device, String ip) {
         AdminUserDO user = adminUserMapper.selectOne(
@@ -55,6 +57,10 @@ public class AdminAuthService {
 
         String token = jwtUtil.generateAccessToken(user.getId(), user.getUsername(),
                 UserContext.TYPE_ADMIN, roles);
+
+        // 把 access token 写入 Redis 缓存 → 后台重启 / JWT 密钥轮换时仍可放行
+        tokenCacheService.putOnIssue(token, user.getId(), user.getUsername(),
+                UserContext.TYPE_ADMIN, roles, jwtUtil.getAccessExpireMinutes());
 
         String refreshToken = refreshTokenService.create(
                 user.getId(), UserContext.TYPE_ADMIN, device, ip);

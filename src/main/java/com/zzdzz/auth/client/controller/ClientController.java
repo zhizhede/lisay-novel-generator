@@ -2,15 +2,17 @@ package com.zzdzz.auth.client.controller;
 
 import com.zzdzz.auth.client.api.vo.UserInfoResp;
 import com.zzdzz.auth.client.persistence.entity.ClientUserDO;
-import com.zzdzz.auth.client.persistence.entity.ClientUserRoleDO;
 import com.zzdzz.auth.client.persistence.mapper.ClientUserMapper;
-import com.zzdzz.auth.client.persistence.mapper.ClientUserRoleMapper;
 import com.zzdzz.auth.client.service.ClientAuthService;
+import com.zzdzz.auth.shared.cache.TokenCacheService;
+import com.zzdzz.auth.shared.service.SharedRefreshTokenService;
 import com.zzdzz.common.annotation.RequiresPermission;
 import com.zzdzz.common.context.UserContext;
 import com.zzdzz.common.exception.BizException;
+import com.zzdzz.common.jwt.JwtHeaderExtractor;
 import com.zzdzz.common.result.Result;
 import com.zzdzz.common.result.ResultCode;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -29,8 +31,10 @@ import java.util.List;
 public class ClientController {
 
     private final ClientUserMapper clientUserMapper;
-    private final ClientUserRoleMapper clientUserRoleMapper;
     private final ClientAuthService clientAuthService;
+    private final SharedRefreshTokenService refreshTokenService;
+    private final TokenCacheService tokenCacheService;
+    private final JwtHeaderExtractor jwtHeaderExtractor;
 
     /** 获取当前登录用户信息 */
     @GetMapping("/me")
@@ -60,10 +64,18 @@ public class ClientController {
         return Result.success(Collections.emptyList());
     }
 
-    /** 登出：撤销本端本用户所有 refresh token */
+    /**
+     * 登出：双清（access token 缓存 + refresh token 撤销）。
+     *
+     * <p>access token 缓存主动失效后，即便 JWT 还没过期，下次请求也会被拒；
+     * refresh token 撤销后无法再签发新 access token。
+     */
     @PostMapping("/logout")
-    public Result<Void> logout() {
-        // 当前用户刷新 token 已通过 JWT 携带身份，无需再查 DB
+    public Result<Void> logout(HttpServletRequest request) {
+        // 1) 撤销当前 access token 的 Redis 缓存
+        jwtHeaderExtractor.extract(request).ifPresent(tokenCacheService::invalidate);
+        // 2) 撤销本端本用户所有 refresh token
+        refreshTokenService.revokeAllForCurrent();
         return Result.success();
     }
 }

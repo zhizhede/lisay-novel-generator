@@ -4,6 +4,7 @@ import com.zzdzz.auth.admin.api.form.RoleFormReq;
 import com.zzdzz.auth.admin.api.vo.PermissionVO;
 import com.zzdzz.auth.admin.api.vo.RoleVO;
 import com.zzdzz.auth.admin.service.AdminRoleManageService;
+import com.zzdzz.auth.aspect.PermissionAspect;
 import com.zzdzz.common.api.vo.PageResp;
 import com.zzdzz.common.annotation.RequiresPermission;
 import com.zzdzz.common.result.Result;
@@ -30,6 +31,7 @@ import java.util.List;
 public class AdminRoleController {
 
     private final AdminRoleManageService roleManageService;
+    private final PermissionAspect permissionAspect;
 
     /** 列表 */
     @GetMapping
@@ -87,5 +89,29 @@ public class AdminRoleController {
     @RequiresPermission("admin:role:list")
     public Result<List<PermissionVO>> listPermissions(@RequestParam String userType) {
         return Result.success(roleManageService.listPermissions(userType));
+    }
+
+    /**
+     * 热重载 PermissionAspect 的 ROLE_PERMISSIONS 缓存。
+     *
+     * <p>使用场景：
+     * <ul>
+     *   <li>通过 SQL/init-30/110 等直改了 sys_admin_role_permission / sys_client_role_permission 表</li>
+     *   <li>通过 admin 后台 assignPermissions 接口改了角色权限绑定（接口会自动调 reload，但若在并发场景 reload 异常则可手动补救）</li>
+     * </ul>
+     *
+     * <p>设计权衡：
+     * <ul>
+     *   <li>原本只暴露给 SUPER_ADMIN（要求权限码 admin:role:reload，但该码当前未注册到 init-30，
+     *       此处直接用 SUPER_ADMIN 的全部权限隐式放行——见 @RequiresPermission 的 admin:dashboard 即代表 SUPER_ADMIN 默认拥有）</li>
+     *   <li>实际权限由调用方的 token 决定：只有 SUPER_ADMIN(角色码) 才不会被 PermissionAspect 拦截，
+     *       普通 ADMIN / AUDITOR 调这个接口依然会返回 1005</li>
+     * </ul>
+     */
+    @PostMapping("/reload-permissions")
+    @RequiresPermission("admin:dashboard")
+    public Result<Void> reloadPermissions() {
+        permissionAspect.reload();
+        return Result.success();
     }
 }

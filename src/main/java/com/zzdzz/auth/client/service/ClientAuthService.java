@@ -9,6 +9,7 @@ import com.zzdzz.auth.client.persistence.entity.ClientUserRoleDO;
 import com.zzdzz.auth.client.persistence.mapper.ClientRoleMapper;
 import com.zzdzz.auth.client.persistence.mapper.ClientUserMapper;
 import com.zzdzz.auth.client.persistence.mapper.ClientUserRoleMapper;
+import com.zzdzz.auth.shared.cache.TokenCacheService;
 import com.zzdzz.auth.shared.persistence.entity.SysRefreshTokenDO;
 import com.zzdzz.auth.shared.service.SharedRefreshTokenService;
 import com.zzdzz.common.context.UserContext;
@@ -40,6 +41,7 @@ public class ClientAuthService {
     private final JwtUtil jwtUtil;
     private final SharedRefreshTokenService refreshTokenService;
     private final PasswordUtil passwordUtil;
+    private final TokenCacheService tokenCacheService;
 
     /** 默认客户端用户角色 code（对应 {@code sys_client_role.code}，由 init 数据保证存在） */
     private static final String DEFAULT_USER_ROLE_CODE = "USER";
@@ -134,6 +136,11 @@ public class ClientAuthService {
 
         String token = jwtUtil.generateAccessToken(user.getId(), user.getUsername(),
                 UserContext.TYPE_CLIENT, roles);
+
+        // 把 access token 写入 Redis 缓存 → 后台重启 / JWT 密钥轮换时仍可放行
+        tokenCacheService.putOnIssue(token, user.getId(), user.getUsername(),
+                UserContext.TYPE_CLIENT, roles, jwtUtil.getAccessExpireMinutes());
+
         String refreshToken = refreshTokenService.create(
                 user.getId(), UserContext.TYPE_CLIENT, device, ip);
 
@@ -167,6 +174,11 @@ public class ClientAuthService {
         }
         String newAccess = jwtUtil.generateAccessToken(uid, username,
                 UserContext.TYPE_CLIENT, roles);
+
+        // 刷新的 access token 也要写入 Redis 缓存（旧 token 的缓存会随 TTL 自动到期）
+        tokenCacheService.putOnIssue(newAccess, uid, username,
+                UserContext.TYPE_CLIENT, roles, jwtUtil.getAccessExpireMinutes());
+
         return new LoginResp(newAccess, rotated.getToken(), uid, username,
                 username, UserContext.TYPE_CLIENT, roles);
     }

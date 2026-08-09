@@ -15,6 +15,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.stream.Collectors;
 
@@ -22,20 +23,22 @@ import java.util.stream.Collectors;
  * 全局异常处理（重构版，2026-07-30）。
  *
      * <p>设计改进：
-     * <ul>
-     *   <li>🆕 集成 {@link ErrorCodeTranslatorChain}：基建异常（乐观锁、唯一约束等）
-     *       通过责任链映射到业务错误码，不再全部走 3000 兜底</li>
-     *   <li>🆕 补充 Web 异常族（405/400 等），返回精准业务码</li>
-     *   <li>🆕 MethodArgumentNotValidException 返回 BAD_REQUEST 而非 2000（语义更准）</li>
-     * </ul>
- *
- * <p>修复的关键 bug：
- * <ul>
- *   <li>🐛 #2：OptimisticLockingFailureException 现在 → 3001 OPTIMISTIC_LOCK
- *       （之前 → 3000 INTERNAL_ERROR）</li>
- *   <li>🆕 DataIntegrityViolationException 现在按 constraint name 路由到
- *       4123/4125/1009/6201/3006（之前 → 3000）</li>
- * </ul>
+      * <ul>
+      *   <li>🆕 集成 {@link ErrorCodeTranslatorChain}：基建异常（乐观锁、唯一约束等）
+      *       通过责任链映射到业务错误码，不再全部走 3000 兜底</li>
+      *   <li>🆕 补充 Web 异常族（405/400/404 等），返回精准业务码</li>
+      *   <li>🆕 MethodArgumentNotValidException 返回 BAD_REQUEST 而非 2000（语义更准）</li>
+      *   <li>🆕 NoResourceFoundException 返回 DATA_NOT_FOUND 而非 INTERNAL_ERROR
+      *       （URL 拼错/路由缺失不再污染 ERROR 日志）</li>
+      * </ul>
+      *
+      * <p>修复的关键 bug：
+      * <ul>
+      *   <li>🐛 #2：OptimisticLockingFailureException 现在 → 3001 OPTIMISTIC_LOCK
+      *       （之前 → 3000 INTERNAL_ERROR）</li>
+      *   <li>🆕 DataIntegrityViolationException 现在按 constraint name 路由到
+      *       4123/4125/1009/6201/3006（之前 → 3000）</li>
+      * </ul>
  */
 @Slf4j
 @RestControllerAdvice
@@ -86,6 +89,25 @@ public class GlobalExceptionAdvice {
     public Result<Void> handleMethodNotAllowed(HttpRequestMethodNotSupportedException e) {
         log.warn("Method not allowed: {}", e.getMessage());
         return Result.error(ResultCode.METHOD_NOT_ALLOWED);
+    }
+
+    /**
+     * 静态资源未找到（前端 URL 拼错或后端路由缺失时的兜底）。
+     *
+     * <p>典型场景：P3-Day 0 阶段 client-ui 把 {@code /api/me} 拼成了错误路径
+     * （实际是 {@code /api/client/me}），Spring 6.x 默认 fallback 到
+     * {@code ResourceHttpRequestHandler} 抛 {@link NoResourceFoundException}，
+     * 被 {@code Exception} 兜底当成 ERROR 打印，污染日志。
+     *
+     * <p>用 {@code DATA_NOT_FOUND(2001)} 而非新建 {@code NOT_FOUND} 通用码 —— 避免
+     * 破坏现有 12+ 个 {@code *_NOT_FOUND} 业务码的命名一致性（按"数据不存在"理解最自然）。
+     */
+    @ExceptionHandler(NoResourceFoundException.class)
+    public Result<Void> handleNoResource(NoResourceFoundException e) {
+        String path = e.getResourcePath();
+        String msg = "请求路径不存在: " + (path == null ? "" : "/" + path);
+        log.warn("Static resource not found: {}", msg);
+        return Result.error(ResultCode.DATA_NOT_FOUND.getCode(), msg);
     }
 
     /** 缺少必填 query/form 参数 */

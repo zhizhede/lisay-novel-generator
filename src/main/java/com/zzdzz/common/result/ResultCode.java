@@ -135,6 +135,7 @@ public enum ResultCode {
     NOVEL_PARSE_CHARACTER_NOT_FOUND(6011, "解析人物不存在"),
     NOVEL_PARSE_LOG_NOT_FOUND(6012, "解析日志不存在"),
     NOVEL_PARSE_RAG_NOT_FOUND(6013, "解析 RAG 索引不存在"),
+    NOVEL_MATERIAL_NOT_FOUND(6014, "素材不存在"),
 
     // 61xx 生成失败
     NOVEL_OUTLINE_GENERATION_FAILED(6101, "大纲生成失败"),
@@ -165,6 +166,7 @@ public enum ResultCode {
     NOVEL_PARSE_JOB_INVALID_STATE(6205, "解析任务当前状态不允许此操作"),
     NOVEL_PARSE_REVIEW_TIMEOUT(6206, "审核倒计时已超时"),
     NOVEL_PARSE_STAGE_FAILED(6207, "解析阶段执行失败"),
+    NOVEL_PARSE_DUPLICATE_FILE(6208, "同名解析任务已存在，请前往进度页查看或删除后重试"),
 
     // 63xx 权限 / 校验
     NOVEL_PROJECT_ACCESS_DENIED(6301, "无权访问该项目"),
@@ -177,6 +179,12 @@ public enum ResultCode {
     // ============================================================
     NOVEL_PARSE_CHAPTER_LIMIT_EXCEEDED(6305, "解析章节数超过上限"),
     NOVEL_PARSE_FILE_TOO_LARGE(6306, "解析文件过大（超过限制）"),
+
+    // 63xx "我的" 5 库访问权限（P4 CRUD 新增）
+    NOVEL_CHARACTER_ACCESS_DENIED(6307, "无权访问该角色"),
+    NOVEL_OUTLINE_ACCESS_DENIED(6308, "无权访问该大纲"),
+    NOVEL_CHAPTER_ACCESS_DENIED(6309, "无权访问该章节"),
+    NOVEL_MATERIAL_ACCESS_DENIED(6310, "无权访问该素材"),
 
     // ============================================================
     // 66xx 4 层人设结构校验（P4-now 2026-08-02 新增，详见
@@ -213,6 +221,20 @@ public enum ResultCode {
      * 也用于 Metric 打点过滤。
      */
     public boolean isAiError() {
-        return code >= 4100 && code <= 4399;
+        return code >= 4000 && code < 5000;
+    }
+
+    /**
+     * 是否属于业务链路错误码（6xxx 段位）。
+     */
+    public boolean isNovelError() {
+        return code >= 6000 && code < 7000;
+    }
+
+    public static ResultCode of(int code) {
+        for (ResultCode rc : values()) {
+            if (rc.code == code) return rc;
+        }
+        return null;
     }
 }

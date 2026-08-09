@@ -117,4 +117,13 @@ public class JwtUtil {
         }
         return List.of();
     }
+
+    /**
+     * 暴露 access token 有效期（分钟），供 TokenCacheService 对齐 Redis TTL 用。
+     *
+     * <p>不要在外部凭"猜一个常量"写缓存，否则 Redis 与 JWT 失效时刻会脱钩。
+     */
+    public long getAccessExpireMinutes() {
+        return accessExpireMinutes;
+    }
 }
