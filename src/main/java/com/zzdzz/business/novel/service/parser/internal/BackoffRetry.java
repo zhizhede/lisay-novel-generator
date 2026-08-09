@@ -54,6 +54,13 @@ public final class BackoffRetry {
             Predicate<Throwable> retryable,
             RetryCallback onRetry
     ) throws Exception {
+        // 防御性兜底（2026-08-09 教训）：调用方传 null 会导致 retryable.test(e) NPE，
+        // 让任务每次首调即异常、永远不重试。null → 重试所有异常。
+        if (retryable == null) {
+            retryable = e -> true;
+            log.debug("[Backoff] retryable 为 null，使用默认策略（重试所有异常）");
+        }
+
         Throwable lastError = null;
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
             try {

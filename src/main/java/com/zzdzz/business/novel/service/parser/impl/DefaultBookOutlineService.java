@@ -15,6 +15,7 @@ import com.zzdzz.business.novel.persistence.mapper.NovelParseJobMapper;
 import com.zzdzz.business.novel.service.parser.BookOutlineService;
 import com.zzdzz.business.novel.service.parser.internal.AbstractParseStageService;
 import com.zzdzz.business.novel.service.parser.internal.BackoffRetry;
+import com.zzdzz.business.novel.service.parser.internal.NovelParseJobUpdater;
 import com.zzdzz.business.novel.service.parser.internal.ParseEventPublisher;
 import com.zzdzz.business.novel.service.parser.internal.ParseStage;
 import com.zzdzz.business.novel.service.parser.internal.StageExecutionResult;
@@ -68,11 +69,12 @@ public class DefaultBookOutlineService extends AbstractParseStageService
     public DefaultBookOutlineService(
             NovelParseJobMapper jobMapper,
             ParseEventPublisher eventPublisher,
+            NovelParseJobUpdater jobUpdater,
             NovelParseChapterMapper chapterMapper,
             NovelParseCharacterMapper characterMapper,
             NovelMaterialMapper materialMapper,
             SkillEngine skillEngine) {
-        super(jobMapper, eventPublisher);
+        super(jobMapper, eventPublisher, jobUpdater);
         this.chapterMapper = chapterMapper;
         this.characterMapper = characterMapper;
         this.materialMapper = materialMapper;
@@ -119,6 +121,7 @@ public class DefaultBookOutlineService extends AbstractParseStageService
             NovelMaterialDO material = new NovelMaterialDO();
             material.setProjectId(job.getProjectId());
             material.setType(MATERIAL_TYPE_BOOK_OUTLINE);
+            material.setCode("MIX-BKOUT-" + java.util.UUID.randomUUID().toString().substring(0, 8).toUpperCase());
             material.setTitle("全书大纲 - 解析产出");
             material.setContent(outlineContent);
             material.setSourceType(SOURCE_TYPE_NOVEL_PARSE);

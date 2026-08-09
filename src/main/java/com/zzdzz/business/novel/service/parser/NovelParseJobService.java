@@ -67,4 +67,16 @@ public interface NovelParseJobService {
      * @return 任务列表
      */
     List<ParseJobDetailDTO> listJobs(Long projectId, int page, int size);
+
+    /**
+     * 软删除任务。
+     *
+     * <p>用于：(a) 用户主动清除失败 / 已完成任务；(b) 同名文件重新上传前清理已结束的旧记录。
+     * 删除后记录 {@code deleted=1}，不再可见；唯一约束 {@code (project_id, file_name, deleted=0)} 释放，
+     * 同名文件可重新上传。</p>
+     *
+     * <p><b>保护：</b>运行中任务（任何非 {@link com.zzdzz.business.novel.service.parser.internal.ParseStage#COMPLETED}
+     * / {@code FAILED} 状态）不允许删除，必须先 {@link #cancelJob(long)} 或等待完成。</p>
+     */
+    void deleteJob(long jobId);
 }

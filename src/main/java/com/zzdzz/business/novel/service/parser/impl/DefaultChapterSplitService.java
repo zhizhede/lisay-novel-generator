@@ -14,6 +14,7 @@ import com.zzdzz.business.novel.service.parser.internal.ChapterRegexRegistry;
 import com.zzdzz.business.novel.service.parser.internal.CharsetDetector;
 import com.zzdzz.business.novel.service.parser.internal.ParseEventPublisher;
 import com.zzdzz.business.novel.service.parser.internal.ParseStage;
+import com.zzdzz.business.novel.service.parser.internal.NovelParseJobUpdater;
 import com.zzdzz.business.novel.service.parser.internal.ParseStatus;
 import com.zzdzz.business.novel.service.parser.internal.StageExecutionResult;
 import lombok.extern.slf4j.Slf4j;
@@ -70,9 +71,10 @@ public class DefaultChapterSplitService extends AbstractParseStageService implem
 
     public DefaultChapterSplitService(NovelParseJobMapper jobMapper,
                                       ParseEventPublisher eventPublisher,
+                                      NovelParseJobUpdater jobUpdater,
                                       NovelParseChapterMapper chapterMapper,
                                       ObjectMapper objectMapper) {
-        super(jobMapper, eventPublisher);
+        super(jobMapper, eventPublisher, jobUpdater);
         this.chapterMapper = chapterMapper;
         this.objectMapper = objectMapper;
     }

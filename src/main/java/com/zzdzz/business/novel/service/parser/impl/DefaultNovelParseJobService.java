@@ -1,8 +1,11 @@
 package com.zzdzz.business.novel.service.parser.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import com.zzdzz.business.novel.api.dto.ParseJobDetailDTO;
 import com.zzdzz.business.novel.api.form.ParseStartForm;
 import com.zzdzz.business.novel.common.NovelConstants;
@@ -15,6 +18,7 @@ import com.zzdzz.business.novel.persistence.mapper.NovelParseJobMapper;
 import com.zzdzz.business.novel.service.parser.NovelParseJobService;
 import com.zzdzz.business.novel.service.parser.internal.NovelParseOrchestrator;
 import com.zzdzz.business.novel.service.parser.internal.ParseEventPublisher;
+import com.zzdzz.business.novel.service.parser.internal.ParseStage;
 import com.zzdzz.business.novel.service.parser.internal.ParseStatus;
 import com.zzdzz.common.context.UserContext;
 import com.zzdzz.common.exception.BizException;
@@ -90,10 +94,64 @@ public class DefaultNovelParseJobService implements NovelParseJobService {
         // ① 保存文件
         long jobId = saveToTempFile(file, form.getProjectId(), currentUserId);
 
-        // ② 启动 Orchestrator 异步执行
-        orchestrator.runPipeline(jobId);
+        // ② 启动 Orchestrator 异步执行 —— 必须在主事务 commit 之后才发起！
+        //
+        // 关键时序（2026-08-09 真实教训）：
+        //   - startJob() 在 @Transactional 内，先 insert job，再调 orchestrator.runPipeline()
+        //   - runPipeline() 是 @Async("novelParseExecutor") 跨线程异步执行
+        //   - 如果直接同步调用 runPipeline()，异步线程会在主事务 commit 前进入 Pipeline
+        //   - 异步线程的 REQUIRES_NEW 事务查不到主线程未 commit 的 insert →
+        //     jobMapper.selectById 返回 null → 抛 "Parse job not found" → 异步线程内被吞
+        //     → 主线程 try-catch 抓不到 → 任务永远卡 PENDING 僵尸
+        //
+        // 解法：用 TransactionSynchronizationManager.afterCommit 钩子，
+        //      确保 runPipeline() 在主事务 commit 之后才异步发起，
+        //      异步线程 SELECT 时能读到已 commit 的 job 记录。
+        final long finalJobId = jobId;
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    startOrchestratorAfterCommit(finalJobId);
+                }
+            });
+            log.info("[ParseJob] jobId={} 已注册 afterCommit 钩子，事务提交后异步启动 Pipeline", finalJobId);
+        } else {
+            // 兜底：如果当前没有事务同步（不太可能，但保留路径）
+            log.warn("[ParseJob] jobId={} 当前未激活 TransactionSynchronization，立即异步启动 Pipeline", finalJobId);
+            startOrchestratorAfterCommit(finalJobId);
+        }
 
         return jobId;
+    }
+
+    /**
+     * 主事务 commit 后再异步启动 orchestrator。
+     *
+     * <p>从 afterCommit 钩子调用，{@code @Async("novelParseExecutor")} 在这个上下文里
+     * 必须显式通过 Spring 代理发起（直接 {@code orchestrator.runPipeline()} 在 self-invocation
+     * 边界可能绕过代理 → @Async 失效）。这里 orchestrator 是注入的另一个 bean，
+     * 跨 bean 调用会正常走代理，@Async 应生效。</p>
+     */
+    private void startOrchestratorAfterCommit(long jobId) {
+        log.info("[ParseJob] jobId={} 主事务已 commit，立即异步启动 Pipeline", jobId);
+        try {
+            orchestrator.runPipeline(jobId);
+        } catch (Exception e) {
+            log.error("[ParseJob] jobId={} 启动 orchestrator 失败，立即标记 FAILED", jobId, e);
+            try {
+                jobMapper.update(null,
+                        new LambdaUpdateWrapper<NovelParseJobDO>()
+                                .eq(NovelParseJobDO::getId, jobId)
+                                .set(NovelParseJobDO::getStage, "FAILED")
+                                .set(NovelParseJobDO::getStatus, ParseStatus.FAILED.code())
+                                .set(NovelParseJobDO::getEndTime, OffsetDateTime.now())
+                                .set(NovelParseJobDO::getErrorMessage, "Orchestrator 启动失败: " + e.getMessage())
+                );
+            } catch (Exception nested) {
+                log.error("[ParseJob] jobId={} 标记 FAILED 也失败（事务已 commit，但 update 异常）", jobId, nested);
+            }
+        }
     }
 
     /**
@@ -116,6 +174,31 @@ public class DefaultNovelParseJobService implements NovelParseJobService {
         } catch (IOException | NoSuchAlgorithmException e) {
             log.warn("[ParseJob] SHA-256 计算失败，跳过去重校验", e);
             sha256 = null;
+        }
+
+        // 查重：(projectId, fileName) 唯一约束冲突防护
+        NovelParseJobDO existing = jobMapper.selectOne(
+                new LambdaQueryWrapper<NovelParseJobDO>()
+                        .eq(NovelParseJobDO::getProjectId, projectId)
+                        .eq(NovelParseJobDO::getFileName, originalName)
+                        .eq(NovelParseJobDO::getDeleted, (short) 0)
+                        .last("LIMIT 1")
+        );
+        if (existing != null) {
+            ParseStage existingStage = safeParseStage(existing.getStage());
+            // 真正运行中（UPLOADED / 切章 / 审核等待 / 章纲 / 人物 / 全书大纲）：拒绝重传
+            if (isRunningStage(existingStage)) {
+                throw new BizException(ResultCode.NOVEL_PARSE_DUPLICATE_FILE,
+                        "已有同名解析任务在运行中（jobId=" + existing.getId() + ", stage=" + existingStage
+                                + "），请前往进度页查看或等待完成后重试");
+            }
+            // 僵尸任务（PENDING，job 创建后 orchestrator 未启动）或失败：自动软删，让用户重传
+            log.info("[ParseJob] 清理已结束的同名任务 oldJobId={} stage={}", existing.getId(), existingStage);
+            softDeleteJob(existing.getId(), userId);
+            // 已完成：友好提示（但因下面会软删，理论上不会走到这里，留作兜底）
+            if (existingStage == ParseStage.COMPLETED) {
+                log.warn("[ParseJob] 软删除已完成任务 oldJobId={}，前端可提示用户先去结果页查看", existing.getId());
+            }
         }
 
         // 创建 job 记录（id 由 MP 自动赋值）
@@ -248,6 +331,54 @@ public class DefaultNovelParseJobService implements NovelParseJobService {
     }
 
     @Override
+    public void deleteJob(long jobId) {
+        NovelParseJobDO job = checkOwnership(jobId);
+
+        // 保护：仅拒绝真正运行中的任务。
+        // PENDING（僵尸任务）/ COMPLETED / FAILED 都允许直接删除。
+        ParseStage stage = safeParseStage(job.getStage());
+        if (isRunningStage(stage)) {
+            throw new BizException(ResultCode.NOVEL_PARSE_JOB_INVALID_STATE,
+                    "运行中任务（stage=" + stage + "）不允许删除，请先取消或等待完成后重试");
+        }
+
+        Long currentUserId = UserContext.getUserId();
+        int affected = jobMapper.update(null,
+                new LambdaUpdateWrapper<NovelParseJobDO>()
+                        .eq(NovelParseJobDO::getId, jobId)
+                        .eq(NovelParseJobDO::getDeleted, (short) 0)
+                        .set(NovelParseJobDO::getDeleted, (short) 1)
+                        .set(NovelParseJobDO::getUpdatedBy,
+                                currentUserId == null ? "system" : String.valueOf(currentUserId))
+        );
+        if (affected == 0) {
+            // 已被并发删除
+            log.warn("[ParseJob] jobId={} 删除失败（影响行数=0，可能已被其他操作软删）", jobId);
+            return;
+        }
+
+        // 同步软删章节/人物子表，避免历史数据残留
+        chapterMapper.update(null,
+                new LambdaUpdateWrapper<NovelParseChapterDO>()
+                        .eq(NovelParseChapterDO::getJobId, jobId)
+                        .eq(NovelParseChapterDO::getDeleted, (short) 0)
+                        .set(NovelParseChapterDO::getDeleted, (short) 1)
+                        .set(NovelParseChapterDO::getUpdatedBy,
+                                currentUserId == null ? "system" : String.valueOf(currentUserId))
+        );
+        characterMapper.update(null,
+                new LambdaUpdateWrapper<NovelParseCharacterDO>()
+                        .eq(NovelParseCharacterDO::getJobId, jobId)
+                        .eq(NovelParseCharacterDO::getDeleted, (short) 0)
+                        .set(NovelParseCharacterDO::getDeleted, (short) 1)
+                        .set(NovelParseCharacterDO::getUpdatedBy,
+                                currentUserId == null ? "system" : String.valueOf(currentUserId))
+        );
+
+        log.info("[ParseJob] jobId={} 已软删除（fileName={}, stage={}）", jobId, job.getFileName(), stage);
+    }
+
+    @Override
     public List<ParseJobDetailDTO> listJobs(Long projectId, int page, int size) {
         Long currentUserId = UserContext.getUserId();
         if (currentUserId == null) {
@@ -313,5 +444,56 @@ public class DefaultNovelParseJobService implements NovelParseJobService {
             sb.append(String.format("%02x", b));
         }
         return sb.toString();
+    }
+
+    /**
+     * 安全解析 stage 字符串为枚举，失败时返回 UNKNOWN。
+     */
+    private ParseStage safeParseStage(String stageStr) {
+        if (stageStr == null || stageStr.isBlank()) {
+            return null;
+        }
+        try {
+            return ParseStage.valueOf(stageStr);
+        } catch (IllegalArgumentException e) {
+            log.warn("[ParseJob] 未识别的 stage 值: {}", stageStr);
+            return null;
+        }
+    }
+
+    /**
+     * 判断 stage 是否处于"真正运行中"。
+     *
+     * <p><b>PENDING 不算运行中</b>：PENDING 是 job 创建后但 orchestrator 还未推进的状态，
+     * 可能因 {@code @Async} 异常 / 线程池满 / 重启丢失等原因永久卡住。
+     * 把 PENDING 归类为"可清理"——用户能删除僵尸任务、重新上传同名文件。</p>
+     *
+     * <p>真正运行中 = UPLOADED / CHAPTER_SPLIT / REVIEW_WAITING / CHAPTER_OUTLINE / CHARACTER_EXTRACT / BOOK_OUTLINE
+     * 终止态 = PENDING（僵尸）/ COMPLETED / FAILED</p>
+     */
+    private boolean isRunningStage(ParseStage stage) {
+        if (stage == null) {
+            return false;
+        }
+        return stage == ParseStage.UPLOADED
+                || stage == ParseStage.CHAPTER_SPLIT
+                || stage == ParseStage.REVIEW_WAITING
+                || stage == ParseStage.CHAPTER_OUTLINE
+                || stage == ParseStage.CHARACTER_EXTRACT
+                || stage == ParseStage.BOOK_OUTLINE;
+    }
+
+    /**
+     * 软删除指定 job 记录（用于同名失败任务清理）。
+     */
+    private void softDeleteJob(Long jobId, Long operatorUserId) {
+        int affected = jobMapper.update(null,
+                new LambdaUpdateWrapper<NovelParseJobDO>()
+                        .eq(NovelParseJobDO::getId, jobId)
+                        .eq(NovelParseJobDO::getDeleted, (short) 0)
+                        .set(NovelParseJobDO::getDeleted, (short) 1)
+                        .set(NovelParseJobDO::getUpdatedBy, String.valueOf(operatorUserId))
+        );
+        log.info("[ParseJob] 软删除 jobId={} affected={}", jobId, affected);
     }
 }

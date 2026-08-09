@@ -32,10 +32,11 @@ import java.util.Map;
  *   POST  /api/client/parser/{jobId}/review 提交审核指令（MERGE/SPLIT/RENAME/DELETE/APPROVE）
  *   POST  /api/client/parser/{jobId}/confirm 用户确认（推下一阶段）
  *   GET   /api/client/parser                任务列表（按项目筛选）
+ *   DELETE /api/client/parser/{jobId}       软删除任务（仅 COMPLETED/FAILED）
  * </pre>
  *
  * <h2>权限码</h2>
- * <p>{@code novel:parser:*} 系列（init-360 注入）</p>
+ * <p>{@code novel:parser:*} 系列（init-355 注入）</p>
  *
  * @author novel-generator
  * @since 2026-08-08
@@ -156,5 +157,14 @@ public class ClientNovelParseController {
             @RequestParam(value = "size", defaultValue = "20") int size
     ) {
         return Result.success(jobService.listJobs(projectId, page, size));
+    }
+
+    // ───── 软删除（仅 COMPLETED / FAILED 可删，运行中任务必须先 cancel 或等待完成） ─────
+
+    @DeleteMapping("/{jobId}")
+    @RequiresPermission("novel:parser:delete")
+    public Result<Void> delete(@PathVariable Long jobId) {
+        jobService.deleteJob(jobId);
+        return Result.success();
     }
 }

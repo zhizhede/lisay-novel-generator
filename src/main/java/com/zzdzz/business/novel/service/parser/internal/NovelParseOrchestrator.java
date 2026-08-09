@@ -43,6 +43,7 @@ public class NovelParseOrchestrator {
     private final ChapterOutlineService chapterOutlineService;
     private final CharacterExtractService characterExtractService;
     private final BookOutlineService bookOutlineService;
+    private final NovelParseJobUpdater jobUpdater;
 
     /**
      * 异步执行 4 阶段流水线。
@@ -51,36 +52,49 @@ public class NovelParseOrchestrator {
      */
     @Async("novelParseExecutor")
     public void runPipeline(long jobId) {
-        log.info("[Parse/Pipeline] jobId={} 开始执行 4 阶段流水线", jobId);
+        log.info("[Parse/Pipeline] jobId={} 开始执行 4 阶段流水线, thread={}",
+                jobId, Thread.currentThread().getName());
 
-        // 阶段①：切章
-        StageExecutionResult r1 = chapterSplitService.execute(jobId);
-        if (!r1.isSuccess()) {
-            log.warn("[Parse/Pipeline] jobId={} 阶段①切章失败，流水线终止", jobId);
-            return;
+        try {
+            // 阶段①：切章
+            StageExecutionResult r1 = chapterSplitService.execute(jobId);
+            if (!r1.isSuccess()) {
+                log.warn("[Parse/Pipeline] jobId={} 阶段①切章失败，流水线终止, reason={}", jobId, r1.getErrorMessage());
+                return;
+            }
+
+            // 阶段②：章纲
+            StageExecutionResult r2 = chapterOutlineService.execute(jobId);
+            if (!r2.isSuccess()) {
+                log.warn("[Parse/Pipeline] jobId={} 阶段②章纲失败，流水线终止, reason={}", jobId, r2.getErrorMessage());
+                return;
+            }
+
+            // 阶段③：人物
+            StageExecutionResult r3 = characterExtractService.execute(jobId);
+            if (!r3.isSuccess()) {
+                log.warn("[Parse/Pipeline] jobId={} 阶段③人物失败，流水线终止, reason={}", jobId, r3.getErrorMessage());
+                return;
+            }
+
+            // 阶段④：全书大纲
+            StageExecutionResult r4 = bookOutlineService.execute(jobId);
+            if (!r4.isSuccess()) {
+                log.warn("[Parse/Pipeline] jobId={} 阶段④全书大纲失败，流水线终止, reason={}", jobId, r4.getErrorMessage());
+                return;
+            }
+
+            log.info("[Parse/Pipeline] jobId={} 全部 4 阶段完成", jobId);
+        } catch (Exception e) {
+            // 关键（2026-08-09）：@Async 线程内任何异常必须捕获并标记 FAILED，
+            // 否则任务永远 PENDING，前端 SSE 也看不到错误事件。
+            log.error("[Parse/Pipeline] jobId={} 流水线异常中断", jobId, e);
+            try {
+                jobUpdater.updateFailure(jobId, "NOVEL_PARSE_PIPELINE_EXCEPTION",
+                        "Pipeline 异常: " + e.getMessage());
+            } catch (Exception nested) {
+                log.error("[Parse/Pipeline] jobId={} 标记 FAILED 也失败", jobId, nested);
+            }
         }
-
-        // 阶段②：章纲
-        StageExecutionResult r2 = chapterOutlineService.execute(jobId);
-        if (!r2.isSuccess()) {
-            log.warn("[Parse/Pipeline] jobId={} 阶段②章纲失败，流水线终止", jobId);
-            return;
-        }
-
-        // 阶段③：人物
-        StageExecutionResult r3 = characterExtractService.execute(jobId);
-        if (!r3.isSuccess()) {
-            log.warn("[Parse/Pipeline] jobId={} 阶段③人物失败，流水线终止", jobId);
-            return;
-        }
-
-        // 阶段④：全书大纲
-        StageExecutionResult r4 = bookOutlineService.execute(jobId);
-        if (!r4.isSuccess()) {
-            log.warn("[Parse/Pipeline] jobId={} 阶段④全书大纲失败，流水线终止", jobId);
-            return;
-        }
-
-        log.info("[Parse/Pipeline] jobId={} 全部 4 阶段完成", jobId);
     }
 }

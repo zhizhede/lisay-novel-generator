@@ -42,6 +42,15 @@ import java.time.OffsetDateTime;
  * <p>doExecute 子类负责事务边界（{@code @Transactional}），基类不强制事务
  * （避免长时间 LLM 调用占用数据库连接）。</p>
  *
+ * <h2>self-invocation 修复（2026-08-08）</h2>
+ * <p>早期版本基类的 {@code execute()} / {@code onStageSuccess()} 等模板方法
+ * 通过 {@code this.xxx()} 调用 {@code @Transactional(REQUIRES_NEW)} 注解的
+ * {@code updateJobStage()} / {@code updateJobFailure()}，属 self-invocation，
+ * Spring AOP 代理不生效，导致 job 状态从未被回写到 DB，流水线永远卡在 PENDING。</p>
+ *
+ * <p>修复方案：把 job 状态更新抽到独立 bean {@link NovelParseJobUpdater}，
+ * 通过字段注入走 bean 调用，跨 bean 即走 Spring 代理，{@code @Transactional} 生效。</p>
+ *
  * @author novel-generator
  * @since 2026-08-08
  */
@@ -51,6 +60,10 @@ public abstract class AbstractParseStageService {
 
     protected final NovelParseJobMapper jobMapper;
     protected final ParseEventPublisher eventPublisher;
+    /**
+     * 独立 updater bean：跨 bean 调用走 Spring 代理，{@code @Transactional(REQUIRES_NEW)} 生效。
+     */
+    protected final NovelParseJobUpdater jobUpdater;
 
     /**
      * 当前阶段枚举。
@@ -96,8 +109,8 @@ public abstract class AbstractParseStageService {
 
         StageExecutionResult result;
         try {
-            // ② 推进 job 状态（running + currentStage）
-            updateJobStage(jobId, currentStage(), ParseStatus.RUNNING, null);
+            // ② 推进 job 状态（running + currentStage）—— 走 bean 调用
+            jobUpdater.updateStage(jobId, currentStage(), ParseStatus.RUNNING, null);
 
             // ③ 子类业务逻辑
             result = doExecute(job);
@@ -118,9 +131,12 @@ public abstract class AbstractParseStageService {
 
     /**
      * 推进到下一阶段 + 发布 STAGE_PROGRESS(完成)。
+     *
+     * <p>注意：本方法在 {@code execute()} 内通过 {@code this} 调用，但更新 DB 的
+     * {@link NovelParseJobUpdater#updateStage} 是独立 bean，跨 bean 走代理。</p>
      */
     protected void onStageSuccess(long jobId, StageExecutionResult result) {
-        updateJobStage(jobId, nextStageOnSuccess(), ParseStatus.RUNNING, null);
+        jobUpdater.updateStage(jobId, nextStageOnSuccess(), ParseStatus.RUNNING, null);
         eventPublisher.publishStageProgress(
                 jobId,
                 nextStageOnSuccess(),
@@ -134,7 +150,7 @@ public abstract class AbstractParseStageService {
      * 阶段失败：写 errorCode/errorMessage/stage=FAILED + 发布 ERROR。
      */
     protected void onStageFailure(long jobId, StageExecutionResult result) {
-        updateJobFailure(jobId, result.getErrorCode(), result.getErrorMessage());
+        jobUpdater.updateFailure(jobId, result.getErrorCode(), result.getErrorMessage());
         eventPublisher.publishError(
                 jobId,
                 currentStage(),
@@ -149,7 +165,7 @@ public abstract class AbstractParseStageService {
      * 阶段异常：包装为 FAILED。
      */
     protected void onStageException(long jobId, Exception e) {
-        updateJobFailure(jobId, "NOVEL_PARSE_STAGE_EXCEPTION", e.getMessage());
+        jobUpdater.updateFailure(jobId, "NOVEL_PARSE_STAGE_EXCEPTION", e.getMessage());
         eventPublisher.publishError(
                 jobId,
                 currentStage(),
@@ -158,9 +174,16 @@ public abstract class AbstractParseStageService {
         );
     }
 
+    // ---------------------------------------------------------------------
+    // 兼容方法：保留旧版 protected 方法签名（无 self-invocation 时仍可用），
+    // 推荐外部统一改用 NovelParseJobUpdater。
+    // ---------------------------------------------------------------------
+
     /**
-     * 更新 job 的 stage + status + 进度（成功路径）。
+     * @deprecated self-invocation 会让 {@code @Transactional(REQUIRES_NEW)} 失效，
+     *             请用 {@link NovelParseJobUpdater#updateStage} 替代。
      */
+    @Deprecated
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     protected void updateJobStage(long jobId, ParseStage stage, ParseStatus status, String errorMessage) {
         NovelParseJobDO job = jobMapper.selectById(jobId);
@@ -177,8 +200,10 @@ public abstract class AbstractParseStageService {
     }
 
     /**
-     * 更新 job 失败状态。
+     * @deprecated self-invocation 会让 {@code @Transactional(REQUIRES_NEW)} 失效，
+     *             请用 {@link NovelParseJobUpdater#updateFailure} 替代。
      */
+    @Deprecated
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     protected void updateJobFailure(long jobId, String errorCode, String errorMessage) {
         NovelParseJobDO job = jobMapper.selectById(jobId);

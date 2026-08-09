@@ -13,6 +13,7 @@ import com.zzdzz.business.novel.service.parser.ChapterOutlineService;
 import com.zzdzz.business.novel.service.parser.internal.AbstractParseStageService;
 import com.zzdzz.business.novel.service.parser.internal.BackoffRetry;
 import com.zzdzz.business.novel.service.parser.internal.ChapterOutlineContext;
+import com.zzdzz.business.novel.service.parser.internal.NovelParseJobUpdater;
 import com.zzdzz.business.novel.service.parser.internal.ParseEventPublisher;
 import com.zzdzz.business.novel.service.parser.internal.ParseStage;
 import com.zzdzz.business.novel.service.parser.internal.RagContextBuilder;
@@ -81,11 +82,12 @@ public class DefaultChapterOutlineService extends AbstractParseStageService
     public DefaultChapterOutlineService(
             NovelParseJobMapper jobMapper,
             ParseEventPublisher eventPublisher,
+            NovelParseJobUpdater jobUpdater,
             NovelParseChapterMapper chapterMapper,
             NovelMaterialMapper materialMapper,
             SkillEngine skillEngine,
             RagContextBuilder ragContextBuilder) {
-        super(jobMapper, eventPublisher);
+        super(jobMapper, eventPublisher, jobUpdater);
         this.chapterMapper = chapterMapper;
         this.materialMapper = materialMapper;
         this.skillEngine = skillEngine;
@@ -216,6 +218,7 @@ public class DefaultChapterOutlineService extends AbstractParseStageService
         NovelMaterialDO material = new NovelMaterialDO();
         material.setProjectId(job.getProjectId());
         material.setType(MATERIAL_TYPE_CHAPTER_OUTLINE);
+        material.setCode("MIX-CHOUT-" + java.util.UUID.randomUUID().toString().substring(0, 8).toUpperCase());
         material.setTitle("第" + chapter.getChapterIndex() + "章 " + chapter.getChapterTitle() + " - 章纲");
         material.setContent(outline);
         material.setSourceType(SOURCE_TYPE_NOVEL_PARSE);
