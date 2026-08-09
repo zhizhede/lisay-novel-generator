@@ -192,3 +192,9 @@ pg_stat_tmp/
 #   1. 默认"忽略一切可能被 IDE / 构建工具 / 助手生成的本地残留"
 #   2. 仅在白名单（!xxx.example）下保留模板文件
 #   3. 提交前 `git status --ignored` 复核无敏感文件遗漏
+
+# ---------- 调试 / 临时资产 ----------
+# 2026-08-09：调试期间隔离 token / curl / log / 临时脚本到 .tmp-dev/，不入仓
+.tmp-dev/
+# 后端启动错误流（与 *.log 配套，redirect 产生）
+spring-boot.log.err
