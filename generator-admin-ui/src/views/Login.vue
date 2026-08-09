@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { ref, reactive } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { User, Lock } from '@element-plus/icons-vue'
 import { adminLogin } from '@/api/admin'
 import { encryptPassword } from '@/utils/password'
 
 const router = useRouter()
+const route = useRoute()
 const formRef = ref()
 const loading = ref(false)
 
@@ -18,6 +19,19 @@ const form = reactive({
 const rules = {
   username: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
   password: [{ required: true, message: '请输入密码', trigger: 'blur' }],
+}
+
+/**
+ * 登录成功后跳转目标：优先使用 ?redirect= 参数（token 失效时携带），
+ * 否则落回默认首页。限制为站内相对路径，避免开放重定向漏洞。
+ */
+function resolveRedirectTarget(): string {
+  const raw = route.query.redirect
+  const target = Array.isArray(raw) ? raw[0] : raw
+  if (typeof target !== 'string' || !target) return '/dashboard'
+  // 只接受站内绝对路径（以 / 开头，且非 // 开头避免协议相对 URL）
+  if (!target.startsWith('/') || target.startsWith('//')) return '/dashboard'
+  return target
 }
 
 async function onSubmit() {
@@ -33,7 +47,7 @@ async function onSubmit() {
       localStorage.setItem('token', resp.token)
       localStorage.setItem('adminName', resp.adminName || '管理员')
       ElMessage.success('登录成功')
-      router.push('/dashboard')
+      router.push(resolveRedirectTarget())
     } finally {
       loading.value = false
     }

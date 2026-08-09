@@ -4,20 +4,24 @@
   上传页 + 任务列表合并。
   - 上传：拖选 TXT + 项目选择 + 启动
   - 列表：所有解析任务（含状态/进度）
+  - 顶部接入 ParseTabs —— 上传 / 进度 / 结果 三个页面互相独立、随时可跳转
 -->
 <script setup lang="ts">
 import { ref, onMounted, computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
-import { UploadFilled, Document, VideoPlay, Refresh, CircleClose, Delete } from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { UploadFilled, Document, VideoPlay, Refresh, Delete } from '@element-plus/icons-vue'
 import {
   uploadParse,
   listParseJobs,
   getParseJob,
+  deleteParseJob,
   type ParseJobDetail,
   type ParseStage,
+  type JobId,
 } from '@/api/parser'
 import { listMyProjects } from '@/api/my-novel'
+import ParseTabs from '@/components/ParseTabs.vue'
 
 const router = useRouter()
 
@@ -63,6 +67,22 @@ function onDrop(e: DragEvent) {
   }
 }
 
+/**
+ * 错误响应可能包含后端返回的 code / data，
+ * 用于判断"同名任务已存在"以跳转到对应任务详情。
+ */
+function extractDuplicateJobId(err: unknown): string | null {
+  const e = err as { response?: { data?: { code?: number; data?: unknown; message?: string } }; message?: string }
+  const data = e?.response?.data
+  if (!data) return null
+  if (data.code !== 6208) return null // NOVEL_PARSE_DUPLICATE_FILE
+  // 后端 message 形如："已有同名解析任务在运行中（jobId=2085987667427332098, ...）"
+  const m = String(data.message || '')
+  const match = m.match(/jobId=(\d+)/)
+  // 关键：返回字符串，保留 19 位精度
+  return match ? match[1] : null
+}
+
 async function startParse() {
   if (!file.value) {
     ElMessage.warning('请先选择文件')
@@ -74,16 +94,34 @@ async function startParse() {
   }
   uploading.value = true
   try {
-    const jobId = await uploadParse({
+    // uploadParse 已通过 transformResponse 强制返回 string（雪花 ID 19 位超过 Number.MAX_SAFE_INTEGER）
+    const rawJobId = await uploadParse({
       file: file.value,
       projectId: projectId.value,
       reviewTimeoutSeconds: reviewTimeout.value,
       enableRag: enableRag.value,
     })
+    // 兜底再 String 一次（防上游类型漂移）
+    const jobId: JobId = String(rawJobId)
     ElMessage.success(`解析任务已启动，jobId=${jobId}`)
     await loadJobs()
     router.push(`/client/parse/progress/${jobId}`)
   } catch (e: unknown) {
+    // 1) 拦截同名文件重复上传：跳转到已有任务
+    const dupJobId = extractDuplicateJobId(e)
+    if (dupJobId) {
+      try {
+        await ElMessageBox.confirm(
+          '当前项目已有同名解析任务（jobId=' + dupJobId + '），是否跳转到该任务的进度页？',
+          '任务已存在',
+          { confirmButtonText: '跳转查看', cancelButtonText: '留在上传页', type: 'info' },
+        )
+        router.push(`/client/parse/progress/${dupJobId}`)
+      } catch {
+        // 用户取消 → 留在上传页
+      }
+      return
+    }
     const msg = e instanceof Error ? e.message : String(e)
     ElMessage.error('启动失败：' + msg)
   } finally {
@@ -125,20 +163,51 @@ function statusTagType(stage: ParseStage): 'success' | 'warning' | 'info' | 'dan
   return 'info'
 }
 
-function viewProgress(jobId: number) {
+function viewProgress(jobId: JobId) {
   router.push(`/client/parse/progress/${jobId}`)
 }
-function viewResult(jobId: number) {
+function viewResult(jobId: JobId) {
   router.push(`/client/parse/result/${jobId}`)
 }
-async function refreshJob(jobId: number) {
+async function refreshJob(jobId: JobId) {
   await getParseJob(jobId)
   await loadJobs()
 }
-async function deleteJobLocal(jobId: number) {
-  // 简化：仅前端隐藏（实际 DELETE 留 M2.9 集成测试）
-  jobs.value = jobs.value.filter((j) => j.job.id !== jobId)
-  ElMessage.success(`已从列表移除任务 ${jobId}（实际删除待后端 DELETE API）`)
+async function deleteJob(jobId: JobId) {
+  const job = jobs.value.find((j) => j.job.id === jobId)
+  const stage = job?.job.stage
+  // 真正运行中（不允许删除）的 stage
+  const isRunning = stage === 'UPLOADED' || stage === 'CHAPTER_SPLIT' ||
+    stage === 'REVIEW_WAITING' || stage === 'CHAPTER_OUTLINE' ||
+    stage === 'CHARACTER_EXTRACT' || stage === 'BOOK_OUTLINE'
+  // PENDING 僵尸任务：后端允许直接删，前端给个友好提示
+  const isZombie = stage === 'PENDING'
+
+  try {
+    if (isRunning) {
+      await ElMessageBox.confirm(
+        '任务正在解析中（stage=' + stage + '），后端不允许删除运行中的任务。\n确定要继续吗？后端将返回错误。',
+        '运行中任务保护',
+        { confirmButtonText: '仍然尝试删除', cancelButtonText: '取消', type: 'warning' },
+      )
+    } else if (isZombie) {
+      await ElMessageBox.confirm(
+        `任务 ${jobId} 处于 PENDING 状态（可能未真正启动），确定删除并清理吗？`,
+        '清理僵尸任务', { type: 'warning' })
+    } else {
+      await ElMessageBox.confirm(`确定要软删除任务 ${jobId} 吗？此操作不可撤销（仅释放数据库唯一约束）。`, '确认删除', { type: 'warning' })
+    }
+  } catch {
+    return // 用户取消
+  }
+  try {
+    await deleteParseJob(jobId)
+    ElMessage.success(`任务 ${jobId} 已删除`)
+    await loadJobs()
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e)
+    ElMessage.error('删除失败：' + msg)
+  }
 }
 
 onMounted(async () => {
@@ -157,6 +226,9 @@ const fileSizeText = computed(() => {
 
 <template>
   <div class="parse-upload">
+    <!-- 顶部 Tab：上传 / 进度 / 结果 互相跳转 -->
+    <ParseTabs active="upload" />
+
     <!-- 上传卡片 -->
     <el-card class="upload-card" shadow="hover">
       <template #header>
@@ -247,8 +319,11 @@ const fileSizeText = computed(() => {
             <el-button v-if="row.job.stage === 'COMPLETED'" size="small" type="success" @click="viewResult(row.job.id)">
               查看结果
             </el-button>
+            <el-button v-if="row.job.stage === 'PENDING'" size="small" type="warning" plain @click="viewProgress(row.job.id)">
+              清理
+            </el-button>
             <el-button size="small" :icon="Refresh" @click="refreshJob(row.job.id)">刷新</el-button>
-            <el-button size="small" type="danger" :icon="Delete" @click="deleteJobLocal(row.job.id)">删除</el-button>
+            <el-button size="small" type="danger" :icon="Delete" @click="deleteJob(row.job.id)">删除</el-button>
           </template>
         </el-table-column>
       </el-table>

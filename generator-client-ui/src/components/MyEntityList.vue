@@ -16,11 +16,13 @@
       <el-table :data="pageData.records || []" stripe v-loading="loading" empty-text="暂无数据">
         <el-table-column prop="id" label="ID" width="80" />
         <el-table-column v-for="col in columns" :key="col.prop" :prop="col.prop" :label="col.label" :width="col.width" :show-overflow-tooltip="col.tooltip" />
-        <el-table-column label="操作" width="160" fixed="right">
+        <el-table-column label="操作" width="280" fixed="right">
           <template #default="{ row }">
             <slot name="row-actions" :row="row" />
             <el-button v-if="generatable" type="success" link :icon="MagicStick" @click="onGenerate(row)">AI 生成</el-button>
-            <el-button type="primary" link @click="onView(row)">查看</el-button>
+            <el-button type="primary" link :icon="View" @click="onView(row)">查看</el-button>
+            <el-button v-if="editable" type="warning" link :icon="Edit" @click="onEdit(row)">编辑</el-button>
+            <el-button v-if="deletable" type="danger" link :icon="Delete" @click="onDelete(row)">删除</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -40,7 +42,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue'
-import { MagicStick, Plus } from '@element-plus/icons-vue'
+import { MagicStick, Plus, Edit, Delete, View } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 
 interface Column { prop: string; label: string; width?: number; tooltip?: boolean }
@@ -51,13 +53,17 @@ const props = withDefaults(defineProps<{
   fetcher: (current: number, size: number) => Promise<any>
   columns: Column[]
   addable?: boolean
+  editable?: boolean
+  deletable?: boolean
   generatable?: boolean
-}>(), { addable: false, generatable: false })
+}>(), { addable: false, editable: false, deletable: false, generatable: false })
 
 const emit = defineEmits<{
   add: []
   generate: [row: any]
   view: [row: any]
+  edit: [row: any]
+  delete: [row: any]
 }>()
 
 const loading = ref(false)
@@ -85,6 +91,8 @@ function onPageChange(p: number) { filter.current = p; reload() }
 function onAdd() { emit('add') }
 function onGenerate(row: any) { emit('generate', row) }
 function onView(row: any) { emit('view', row) }
+function onEdit(row: any) { emit('edit', row) }
+function onDelete(row: any) { emit('delete', row) }
 
 onMounted(reload)
 

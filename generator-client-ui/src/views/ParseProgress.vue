@@ -5,34 +5,132 @@
   - SSE 实时进度（断线重放 lastSequenceNo）
   - 30s 倒计时
   - 章节列表 + 审核指令面板（MERGE/SPLIT/RENAME/DELETE/APPROVE）
+
+  路由：
+  - /client/parse/progress         → 任务选择器（无 jobId 参数时）
+  - /client/parse/progress/:jobId  → 指定任务的实时进度详情
+
+  设计要点：
+  - 顶部接入 ParseTabs，三个页面（上传/进度/结果）互相独立、随时可跳转
+  - 无 jobId 时不再强制跳回上传页，而是显示任务选择器（解决"误认为只有上传页面需要展示"的问题）
 -->
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount, computed } from 'vue'
+import { ref, onMounted, onBeforeUnmount, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ChatDotRound, VideoPlay, Check, Delete, EditPen, Rank, Scissor } from '@element-plus/icons-vue'
+import { ChatDotRound, VideoPlay, Check, Delete, EditPen, Rank, Scissor, Document, Refresh } from '@element-plus/icons-vue'
 import {
   getParseJob,
   streamParse,
   submitParseReview,
   confirmParseReview,
+  listParseJobs,
+  deleteParseJob,
   type ParseJobDetail,
   type ParseSseEvent,
   type ChapterInstruction,
   type ChapterInstructionType,
+  type ParseStage,
+  type JobId,
 } from '@/api/parser'
+import ParseTabs from '@/components/ParseTabs.vue'
 
 const route = useRoute()
 const router = useRouter()
-const jobId = computed(() => Number(route.params.jobId))
+const rawJobId = computed(() => route.params.jobId)
+
+/**
+ * jobId 一律以 string 形式从 URL 参数读取 / 传给 API（雪花 ID 19 位超过 Number.MAX_SAFE_INTEGER，
+ * 用 Number() 会丢精度，导致后端查不到记录）。
+ *
+ * 兜底逻辑：路由参数缺失或非纯数字串时返回空串（让调用方走"任务选择器"分支），
+ * 而不是拼出 /parser/NaN/stream 让后端返回 6009。
+ */
+const jobId = computed<JobId | ''>(() => {
+  const v = rawJobId.value
+  if (v === undefined || v === null || v === '') return ''
+  const s = String(v)
+  return /^\d{10,20}$/.test(s) ? s : ''
+})
+const hasJobId = computed(() => jobId.value !== '')
+
+const STAGE_LABELS: Record<ParseStage, string> = {
+  PENDING: '待开始',
+  UPLOADED: '已上传',
+  CHAPTER_SPLIT: '切章中',
+  REVIEW_WAITING: '待审核',
+  CHAPTER_OUTLINE: '生成章纲',
+  CHARACTER_EXTRACT: '抽取人物',
+  BOOK_OUTLINE: '生成全书大纲',
+  COMPLETED: '已完成',
+  FAILED: '失败',
+}
+function statusTagType(stage: ParseStage): 'success' | 'warning' | 'info' | 'danger' | 'primary' {
+  if (stage === 'COMPLETED') return 'success'
+  if (stage === 'FAILED') return 'danger'
+  if (stage === 'CHAPTER_SPLIT' || stage === 'CHAPTER_OUTLINE' || stage === 'CHARACTER_EXTRACT' || stage === 'BOOK_OUTLINE') return 'warning'
+  return 'info'
+}
+
+// ──── 任务选择器（无 jobId 时显示） ────
+const jobs = ref<ParseJobDetail[]>([])
+const jobsLoading = ref(false)
+async function loadJobs() {
+  jobsLoading.value = true
+  try {
+    const data = await listParseJobs({ page: 1, size: 50 })
+    jobs.value = data as unknown as ParseJobDetail[]
+  } catch (e) {
+    console.warn('[ParseProgress] 加载任务列表失败', e)
+  } finally {
+    jobsLoading.value = false
+  }
+}
+function goJob(id: number) {
+  router.push(`/client/parse/progress/${id}`)
+}
 
 // ──── 任务详情 ────
 const job = ref<ParseJobDetail | null>(null)
 async function loadJob() {
+  if (!hasJobId.value) return
   try {
     job.value = await getParseJob(jobId.value)
   } catch (e) {
     ElMessage.error('加载任务失败')
+  }
+}
+
+async function deleteCurrentJob() {
+  if (!hasJobId.value || !job.value) return
+  const stage = job.value.job.stage
+  const isRunning = stage === 'UPLOADED' || stage === 'CHAPTER_SPLIT' ||
+    stage === 'REVIEW_WAITING' || stage === 'CHAPTER_OUTLINE' ||
+    stage === 'CHARACTER_EXTRACT' || stage === 'BOOK_OUTLINE'
+  const isZombie = stage === 'PENDING'
+  try {
+    if (isRunning) {
+      await ElMessageBox.confirm(
+        '任务正在解析中（stage=' + stage + '），后端不允许删除运行中的任务。',
+        '运行中任务保护', { confirmButtonText: '仍然尝试', cancelButtonText: '取消', type: 'warning' })
+    } else if (isZombie) {
+      await ElMessageBox.confirm(
+        `任务 ${jobId.value} 处于 PENDING 状态（可能未真正启动），确定删除并清理吗？`,
+        '清理僵尸任务', { type: 'warning' })
+    } else {
+      await ElMessageBox.confirm(
+        `确定要软删除任务 ${jobId.value} 吗？此操作不可撤销。`,
+        '确认删除', { type: 'warning' })
+    }
+  } catch { return }
+  try {
+    await deleteParseJob(jobId.value)
+    ElMessage.success(`任务 ${jobId.value} 已删除`)
+    disconnect()
+    router.push('/client/parse/progress')
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e)
+    ElMessage.error('删除失败：' + msg)
   }
 }
 
@@ -59,6 +157,7 @@ function pushEvent(evt: ParseSseEvent) {
 }
 
 function connect() {
+  if (!hasJobId.value) return
   if (abortFn) abortFn()
   abortFn = streamParse(
     jobId.value,
@@ -70,6 +169,13 @@ function connect() {
       setTimeout(() => connect(), 5000)
     },
   )
+}
+
+function disconnect() {
+  if (abortFn) {
+    abortFn()
+    abortFn = null
+  }
 }
 
 // ──── 倒计时 ────
@@ -151,13 +257,35 @@ watch(selectedChapters, (val) => {
   }
 })
 
-// ──── 生命周期 ────
-onMounted(async () => {
+// ──── 生命周期 / 路由参数变化响应 ────
+async function enter(id: JobId) {
+  disconnect()
+  events.value = []
+  lastSequenceNo = 0
   await loadJob()
   connect()
+}
+
+onMounted(async () => {
+  if (hasJobId.value && jobId.value) {
+    await enter(jobId.value)
+  } else {
+    // 无 jobId → 任务选择器
+    await loadJobs()
+  }
 })
+
+watch(() => route.params.jobId, async (newVal) => {
+  if (newVal === undefined || newVal === '') {
+    await loadJobs()
+  } else {
+    // 字符串传递，不转 Number（防 19 位 ID 丢精度）
+    await enter(String(newVal))
+  }
+})
+
 onBeforeUnmount(() => {
-  if (abortFn) abortFn()
+  disconnect()
   if (countdownTimer) clearInterval(countdownTimer)
 })
 
@@ -173,125 +301,169 @@ const isFailed = computed(() => job.value?.job.stage === 'FAILED')
 
 <template>
   <div class="parse-progress">
-    <!-- 状态条 -->
-    <el-card v-if="job" class="status-card" shadow="hover">
-      <el-row :gutter="16" align="middle">
-        <el-col :span="4">
-          <div class="label">任务 ID</div>
-          <div class="value">{{ job.job.id }}</div>
-        </el-col>
-        <el-col :span="6">
-          <div class="label">文件名</div>
-          <div class="value">{{ job.job.fileName }}</div>
-        </el-col>
-        <el-col :span="4">
-          <div class="label">阶段</div>
-          <el-tag size="large">{{ job.currentStage || job.job.stage }}</el-tag>
-        </el-col>
-        <el-col :span="6">
-          <div class="label">进度</div>
-          <el-progress :percentage="job.progress || 0" />
-        </el-col>
-        <el-col :span="4">
-          <div v-if="reviewActive" class="countdown">
-            <el-icon><VideoPlay /></el-icon>
-            <span>{{ countdown }}s 后自动继续</span>
-          </div>
-          <el-button v-else-if="isCompleted" type="success" @click="router.push(`/client/parse/result/${job.job.id}`)">
-            查看结果
-          </el-button>
-        </el-col>
-      </el-row>
+    <!-- 顶部 Tab：上传 / 进度 / 结果 互相跳转 -->
+    <ParseTabs active="progress" :job-id="hasJobId ? jobId : null" />
+
+    <!-- 任务选择器（无 jobId 时显示） -->
+    <el-card v-if="!hasJobId" class="selector-card" shadow="hover">
+      <template #header>
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <span><el-icon><Document /></el-icon> 选择一个解析任务查看进度</span>
+          <el-button :icon="Refresh" size="small" @click="loadJobs" :loading="jobsLoading">刷新</el-button>
+        </div>
+      </template>
+      <el-alert type="info" :closable="false" style="margin-bottom: 12px;">
+        没有自动跳到这里？点击上方"上传"标签可上传新文件，点击"结果"标签可查看已完成的解析结果。
+      </el-alert>
+      <el-empty v-if="!jobs.length && !jobsLoading" description="还没有解析任务，先去上传页启动一个吧" />
+      <el-table v-else :data="jobs" stripe @row-click="(row: any) => goJob(row.job.id)" style="cursor: pointer;">
+        <el-table-column label="ID" prop="job.id" width="80" />
+        <el-table-column label="文件名" prop="job.fileName" show-overflow-tooltip />
+        <el-table-column label="项目" prop="job.projectId" width="100" />
+        <el-table-column label="阶段" width="140">
+          <template #default="{ row }">
+            <el-tag :type="statusTagType(row.job.stage)">{{ STAGE_LABELS[row.job.stage] || row.job.stage }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="进度" width="180">
+          <template #default="{ row }">
+            <el-progress :percentage="row.progress || 0" />
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="140">
+          <template #default="{ row }">
+            <el-button size="small" type="primary" @click.stop="goJob(row.job.id)">查看进度</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
     </el-card>
 
-    <el-row :gutter="16">
-      <!-- 左侧：章节列表 -->
-      <el-col :span="14">
-        <el-card shadow="hover">
-          <template #header>
-            <span>章节列表（{{ job?.chapters?.length || 0 }}）</span>
-          </template>
-          <el-table :data="job?.chapters || []" stripe height="500" @selection-change="(rows: any[]) => selectedChapters = rows.map(r => r.id)">
-            <el-table-column type="selection" width="40" />
-            <el-table-column label="#" prop="chapterIndex" width="60" />
-            <el-table-column label="标题" prop="chapterTitle" show-overflow-tooltip />
-            <el-table-column label="字数" prop="charCount" width="80" />
-            <el-table-column label="章纲状态" width="100">
-              <template #default="{ row }">
-                <el-tag v-if="row.outlineStatus === 2" type="success" size="small">已完成</el-tag>
-                <el-tag v-else-if="row.outlineStatus === 1" type="warning" size="small">生成中</el-tag>
-                <el-tag v-else-if="row.outlineStatus === 3" type="danger" size="small">失败</el-tag>
-                <el-tag v-else size="small">待生成</el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column label="审核" width="80">
-              <template #default="{ row }">
-                <el-tag v-if="row.reviewStatus === 1" type="success" size="small">已审</el-tag>
-                <el-tag v-else-if="row.reviewStatus === 2" type="warning" size="small">已改</el-tag>
-                <el-tag v-else size="small">待审</el-tag>
-              </template>
-            </el-table-column>
-          </el-table>
-        </el-card>
-      </el-col>
-
-      <!-- 右侧：审核指令 -->
-      <el-col :span="10">
-        <el-card shadow="hover" class="instruction-card">
-          <template #header>
-            <span><el-icon><ChatDotRound /></el-icon> AI 对话框 / 审核指令</span>
-          </template>
-          <el-form label-width="80px">
-            <el-form-item label="指令类型">
-              <el-radio-group v-model="instruction.type" @change="setInstructionType">
-                <el-radio-button value="APPROVE"><el-icon><Check /></el-icon> 审核通过</el-radio-button>
-                <el-radio-button value="MERGE"><el-icon><Rank /></el-icon> 合并</el-radio-button>
-                <el-radio-button value="SPLIT"><el-icon><Scissor /></el-icon> 拆分</el-radio-button>
-                <el-radio-button value="RENAME"><el-icon><EditPen /></el-icon> 重命名</el-radio-button>
-                <el-radio-button value="DELETE"><el-icon><Delete /></el-icon> 删除</el-radio-button>
-              </el-radio-group>
-            </el-form-item>
-            <el-form-item v-if="instruction.type === 'MERGE'" label="新标题">
-              <el-input v-model="instruction.newTitle" placeholder="合并后的章节标题" />
-            </el-form-item>
-            <el-form-item v-if="instruction.type === 'SPLIT'" label="拆分位置">
-              <el-input v-model="instruction.splitPoint" placeholder='从 "XXX" 这里切' />
-            </el-form-item>
-            <el-form-item v-if="instruction.type === 'RENAME'" label="新标题">
-              <el-input v-model="instruction.newTitle" placeholder="新标题" />
-            </el-form-item>
-            <el-form-item label="备注">
-              <el-input v-model="instruction.remark" type="textarea" :rows="2" placeholder="备注（可选）" />
-            </el-form-item>
-            <el-form-item>
-              <el-button type="primary" :loading="submitting" @click="submitInstruction">应用指令</el-button>
-              <el-button :icon="VideoPlay" @click="confirmAdvance">确认推进</el-button>
-            </el-form-item>
-          </el-form>
-        </el-card>
-
-        <el-card shadow="hover" style="margin-top: 16px;">
-          <template #header>
-            <span>事件流（SSE）</span>
-          </template>
-          <div class="event-list">
-            <div v-for="(evt, idx) in events.slice(-30)" :key="idx" class="event-item">
-              <span class="time">{{ evt.time }}</span>
-              <el-tag size="small">{{ evt.event }}</el-tag>
-              <span class="msg">{{ evt.message }}</span>
-              <span class="seq">#{{ evt.seq }}</span>
+    <!-- 详情页（有 jobId 时） -->
+    <template v-else>
+      <!-- 状态条 -->
+      <el-card v-if="job" class="status-card" shadow="hover">
+        <el-row :gutter="16" align="middle">
+          <el-col :span="4">
+            <div class="label">任务 ID</div>
+            <div class="value">{{ job.job.id }}</div>
+          </el-col>
+          <el-col :span="6">
+            <div class="label">文件名</div>
+            <div class="value">{{ job.job.fileName }}</div>
+          </el-col>
+          <el-col :span="4">
+            <div class="label">阶段</div>
+            <el-tag size="large">{{ job.currentStage || job.job.stage }}</el-tag>
+          </el-col>
+          <el-col :span="6">
+            <div class="label">进度</div>
+            <el-progress :percentage="job.progress || 0" />
+          </el-col>
+          <el-col :span="4">
+            <div v-if="reviewActive" class="countdown">
+              <el-icon><VideoPlay /></el-icon>
+              <span>{{ countdown }}s 后自动继续</span>
             </div>
-            <el-empty v-if="!events.length" description="等待 SSE 事件..." :image-size="60" />
-          </div>
-        </el-card>
-      </el-col>
-    </el-row>
+            <el-button v-else-if="isCompleted" type="success" @click="router.push(`/client/parse/result/${job.job.id}`)">
+              查看结果
+            </el-button>
+          </el-col>
+          <el-col :span="4">
+            <el-button type="danger" plain :icon="Delete" size="small" @click="deleteCurrentJob">删除任务</el-button>
+          </el-col>
+        </el-row>
+      </el-card>
+
+      <el-row :gutter="16">
+        <!-- 左侧：章节列表 -->
+        <el-col :span="14">
+          <el-card shadow="hover">
+            <template #header>
+              <span>章节列表（{{ job?.chapters?.length || 0 }}）</span>
+            </template>
+            <el-table :data="job?.chapters || []" stripe height="500" @selection-change="(rows: any[]) => selectedChapters = rows.map(r => r.id)">
+              <el-table-column type="selection" width="40" />
+              <el-table-column label="#" prop="chapterIndex" width="60" />
+              <el-table-column label="标题" prop="chapterTitle" show-overflow-tooltip />
+              <el-table-column label="字数" prop="charCount" width="80" />
+              <el-table-column label="章纲状态" width="100">
+                <template #default="{ row }">
+                  <el-tag v-if="row.outlineStatus === 2" type="success" size="small">已完成</el-tag>
+                  <el-tag v-else-if="row.outlineStatus === 1" type="warning" size="small">生成中</el-tag>
+                  <el-tag v-else-if="row.outlineStatus === 3" type="danger" size="small">失败</el-tag>
+                  <el-tag v-else size="small">待生成</el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column label="审核" width="80">
+                <template #default="{ row }">
+                  <el-tag v-if="row.reviewStatus === 1" type="success" size="small">已审</el-tag>
+                  <el-tag v-else-if="row.reviewStatus === 2" type="warning" size="small">已改</el-tag>
+                  <el-tag v-else size="small">待审</el-tag>
+                </template>
+              </el-table-column>
+            </el-table>
+          </el-card>
+        </el-col>
+
+        <!-- 右侧：审核指令 -->
+        <el-col :span="10">
+          <el-card shadow="hover" class="instruction-card">
+            <template #header>
+              <span><el-icon><ChatDotRound /></el-icon> AI 对话框 / 审核指令</span>
+            </template>
+            <el-form label-width="80px">
+              <el-form-item label="指令类型">
+                <el-radio-group v-model="instruction.type" @change="setInstructionType">
+                  <el-radio-button value="APPROVE"><el-icon><Check /></el-icon> 审核通过</el-radio-button>
+                  <el-radio-button value="MERGE"><el-icon><Rank /></el-icon> 合并</el-radio-button>
+                  <el-radio-button value="SPLIT"><el-icon><Scissor /></el-icon> 拆分</el-radio-button>
+                  <el-radio-button value="RENAME"><el-icon><EditPen /></el-icon> 重命名</el-radio-button>
+                  <el-radio-button value="DELETE"><el-icon><Delete /></el-icon> 删除</el-radio-button>
+                </el-radio-group>
+              </el-form-item>
+              <el-form-item v-if="instruction.type === 'MERGE'" label="新标题">
+                <el-input v-model="instruction.newTitle" placeholder="合并后的章节标题" />
+              </el-form-item>
+              <el-form-item v-if="instruction.type === 'SPLIT'" label="拆分位置">
+                <el-input v-model="instruction.splitPoint" placeholder='从 "XXX" 这里切' />
+              </el-form-item>
+              <el-form-item v-if="instruction.type === 'RENAME'" label="新标题">
+                <el-input v-model="instruction.newTitle" placeholder="新标题" />
+              </el-form-item>
+              <el-form-item label="备注">
+                <el-input v-model="instruction.remark" type="textarea" :rows="2" placeholder="备注（可选）" />
+              </el-form-item>
+              <el-form-item>
+                <el-button type="primary" :loading="submitting" @click="submitInstruction">应用指令</el-button>
+                <el-button :icon="VideoPlay" @click="confirmAdvance">确认推进</el-button>
+              </el-form-item>
+            </el-form>
+          </el-card>
+
+          <el-card shadow="hover" style="margin-top: 16px;">
+            <template #header>
+              <span>事件流（SSE）</span>
+            </template>
+            <div class="event-list">
+              <div v-for="(evt, idx) in events.slice(-30)" :key="idx" class="event-item">
+                <span class="time">{{ evt.time }}</span>
+                <el-tag size="small">{{ evt.event }}</el-tag>
+                <span class="msg">{{ evt.message }}</span>
+                <span class="seq">#{{ evt.seq }}</span>
+              </div>
+              <el-empty v-if="!events.length" description="等待 SSE 事件..." :image-size="60" />
+            </div>
+          </el-card>
+        </el-col>
+      </el-row>
+    </template>
   </div>
 </template>
 
 <style scoped>
 .parse-progress { max-width: 1440px; margin: 0 auto; }
 .status-card { margin-bottom: 16px; background: linear-gradient(135deg, #f5f7fa 0%, #e8eef7 100%); }
+.selector-card { margin-bottom: 16px; }
 .label { font-size: 12px; color: #909399; margin-bottom: 4px; }
 .value { font-size: 14px; font-weight: 600; }
 .countdown { display: flex; align-items: center; gap: 6px; color: #e6a23c; font-weight: 600; }

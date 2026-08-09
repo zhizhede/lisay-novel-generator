@@ -117,3 +117,82 @@ export function generateMyOutlineStreamed(
 export function generateMyMaterialStreamed(
   form: GenerationForm, onEvent: (e: StreamEvent) => void, onError: (e: Error) => void,
 ) { return streamPost('/client/novel/my-materials/generate-stream', form, onEvent, onError) }
+
+// ──────────── Template 选择器 stub（P4 待实现） ────────────
+//
+// TemplateGenerateDialog.vue 依赖 listTemplates + TemplateItem。后端的"模板列表"端点
+// 暂未实现（P4 阶段工作），这里提供空 stub 让模块可以正常加载：
+// - listTemplates() 立即 resolve 空数组
+// - TemplateItem 是空接口（dialog 不会渲染任何选项）
+//
+// 后端真正实现后，替换这两个 stub 为真实调用即可。
+export interface TemplateItem {
+  id?: string
+  code?: string
+  name?: string
+  description?: string
+}
+export async function listTemplates(_keyword?: string): Promise<TemplateItem[]> {
+  return []
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+//  P4 CRUD：6 库手工增 / 查 / 改 / 删（与 ClientNovelController 端点对齐）
+//  权限码：
+//    novel:my-project :create / :list / :update / :delete
+//    novel:my-character :create / :list / :update / :delete
+//    novel:my-outline :create / :list / :update / :delete
+//    novel:my-chapter :create / :list / :update / :delete
+//    novel:my-material :create / :list / :update / :delete
+//  后端会在 service 层做 created_by 校验，非本人数据会 6307/6308/6309/6310 拒绝。
+// ═══════════════════════════════════════════════════════════════════════
+
+// ────── 项目库 ──────
+export const createMyProject = (form: any) =>
+  request.post('/client/novel/my-projects', form)
+export const getMyProject = (id: number) =>
+  request.get(`/client/novel/my-projects/${id}`)
+export const updateMyProject = (id: number, form: any) =>
+  request.put(`/client/novel/my-projects/${id}`, form)
+export const deleteMyProject = (id: number) =>
+  request.delete(`/client/novel/my-projects/${id}`)
+
+// ────── 角色档案 ──────
+export const createMyCharacter = (form: any) =>
+  request.post('/client/novel/my-characters', form)
+export const getMyCharacter = (id: number) =>
+  request.get(`/client/novel/my-characters/${id}`)
+export const updateMyCharacter = (id: number, form: any) =>
+  request.put(`/client/novel/my-characters/${id}`, form)
+export const deleteMyCharacter = (id: number) =>
+  request.delete(`/client/novel/my-characters/${id}`)
+
+// ────── 大纲库 ──────
+export const createMyOutline = (form: any) =>
+  request.post('/client/novel/my-outlines', form)
+export const getMyOutline = (id: number) =>
+  request.get(`/client/novel/my-outlines/${id}`)
+export const updateMyOutline = (id: number, form: any) =>
+  request.put(`/client/novel/my-outlines/${id}`, form)
+export const deleteMyOutline = (id: number) =>
+  request.delete(`/client/novel/my-outlines/${id}`)
+
+// ────── 成品库（章节） ──────
+export const createMyChapter = (form: any) =>
+  request.post('/client/novel/my-chapters', form)
+export const getMyChapter = (id: number) =>
+  request.get(`/client/novel/my-chapters/${id}`)
+export const updateMyChapter = (id: number, form: any) =>
+  request.put(`/client/novel/my-chapters/${id}`, form)
+export const deleteMyChapter = (id: number) =>
+  request.delete(`/client/novel/my-chapters/${id}`)
+
+// ────── 素材库 ──────
+export const createMyMaterial = (form: any) =>
+  request.post('/client/novel/my-materials', form)
+export const getMyMaterial = (id: number) =>
+  request.get(`/client/novel/my-materials/${id}`)
+export const updateMyMaterial = (id: number, form: any) =>
+  request.put(`/client/novel/my-materials/${id}`, form)
+export const deleteMyMaterial = (id: number) =>
+  request.delete(`/client/novel/my-materials/${id}`)

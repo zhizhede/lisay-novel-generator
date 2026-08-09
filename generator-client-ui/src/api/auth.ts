@@ -130,3 +130,27 @@ export function hasPermission(perms: string[], code: string | null | undefined):
   }
   return false
 }
+
+// ──────────── P4 待实现：AI 流式生成续传 token ────────────
+//
+// 用于 TemplateGenerateDialog.vue 的"中断续传"功能。后端 resume token 端点暂未实现
+// （P4 阶段工作），这里提供前端 stub 让模块可以正常加载：
+// - 调用立即返回空字符串
+// - 控制台输出一次 warn 提示开发者该能力暂不可用
+//
+// 后端真正实现后，把这个 stub 替换为真实调用即可。
+let computeResumeTokenWarned = false
+export async function computeResumeToken(
+  _targetId: number,
+  _skillCode: string,
+  _accumulated: string,
+): Promise<string> {
+  if (!computeResumeTokenWarned) {
+    computeResumeTokenWarned = true
+    console.warn(
+      '[auth] computeResumeToken 是 P4 stub：后端 AI 流式生成的 resume token 端点尚未实现，'
+        + '当前调用返回空字符串，"中断续传"功能暂时不可用。',
+    )
+  }
+  return ''
+}

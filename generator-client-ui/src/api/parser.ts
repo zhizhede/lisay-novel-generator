@@ -8,8 +8,15 @@
  *   <li>GET  /{jobId}/stream - SSE 订阅（含 lastSequenceNo 断线重放）</li>
  *   <li>POST /{jobId}/review  - 提交审核指令（MERGE / SPLIT / RENAME / DELETE / APPROVE）</li>
  *   <li>POST /{jobId}/confirm - 用户确认（推下一阶段）</li>
+ *   <li>DELETE /{jobId}    - 软删除任务</li>
  *   <li>GET  /             - 任务列表</li>
  * </ul>
+ *
+ * <h2>重要：jobId 一律用字符串</h2>
+ * <p>后端使用雪花算法生成 {@code Long} 类型 ID（19 位十进制）。前端 JavaScript Number
+ * 最大安全整数为 {@code Number.MAX_SAFE_INTEGER = 2^53 - 1 = 9007199254740991}（约 16 位），
+ * 19 位 ID 转 Number 会丢精度（末位被吞）。所有接收 jobId 的地方必须用 string 类型，
+ * 字符串拼接路径，<b>严禁</b>调用 {@code Number(jobId)}。</p>
  *
  * @author novel-generator
  * @since 2026-08-08
@@ -17,6 +24,9 @@
 import request from './request'
 
 // ──────────── 类型定义 ────────────
+
+/** 解析任务 id —— 一律用 string 避免 JS Number 精度丢失（雪花算法 19 位超过 Number.MAX_SAFE_INTEGER） */
+export type JobId = string
 
 /** 解析任务阶段 */
 export type ParseStage =
@@ -40,7 +50,8 @@ export interface ChapterInstruction {
 /** 解析任务详情 */
 export interface ParseJobDetail {
   job: {
-    id: number
+    /** jobId：后端是 Long，前端必须按 string 处理（避免 19 位 ID 丢精度） */
+    id: JobId
     projectId: number
     fileName: string
     fileSize: number
@@ -100,6 +111,9 @@ export interface ParseSseEvent {
 
 /**
  * 上传 TXT 启动解析。
+ *
+ * <p>返回类型是 {@code string}，因为雪花 ID 19 位超过 JS Number 安全精度。
+ * 前端必须按 string 处理：{@code String(returnedJobId)}（axios 已自动转，但 TS 类型明确标注）。</p>
  */
 export function uploadParse(form: {
   file: File
@@ -126,15 +140,26 @@ export function uploadParse(form: {
   if (form.enableRag !== undefined) {
     data.append('enableRag', String(form.enableRag))
   }
-  return request.post<number>('/client/parser/parse', data, {
+  return request.post<JobId>('/client/parser/parse', data, {
     headers: { 'Content-Type': 'multipart/form-data' },
+    transformResponse: [
+      // 关键：强制以字符串接收响应体，避免 axios 默认 JSON.parse 把 Long 转 Number 丢精度
+      (raw) => {
+        try {
+          const obj = typeof raw === 'string' ? JSON.parse(raw) : raw
+          return String(obj?.data ?? obj)
+        } catch {
+          return String(raw)
+        }
+      },
+    ],
   })
 }
 
 /**
  * 查询解析任务详情。
  */
-export function getParseJob(jobId: number) {
+export function getParseJob(jobId: JobId) {
   return request.get<ParseJobDetail>(`/client/parser/${jobId}`)
 }
 
@@ -152,15 +177,25 @@ export function listParseJobs(params: {
 /**
  * 提交审核指令。
  */
-export function submitParseReview(jobId: number, instruction: ChapterInstruction) {
+export function submitParseReview(jobId: JobId, instruction: ChapterInstruction) {
   return request.post<string>(`/client/parser/${jobId}/review`, instruction)
 }
 
 /**
  * 用户确认（推下一阶段）。
  */
-export function confirmParseReview(jobId: number) {
+export function confirmParseReview(jobId: JobId) {
   return request.post<void>(`/client/parser/${jobId}/confirm`)
+}
+
+/**
+ * 软删除解析任务（仅 COMPLETED / FAILED 可删，运行中任务必须先取消或等待完成）。
+ *
+ * 成功返回时记录已 deleted=1，数据库释放唯一约束 (project_id, file_name, deleted=0)，
+ * 同名文件可重新上传。后端同步软删 novel_parse_chapter / novel_parse_character 子表。
+ */
+export function deleteParseJob(jobId: JobId) {
+  return request.delete<void>(`/client/parser/${jobId}`)
 }
 
 // ──────────── SSE 订阅 ────────────
@@ -168,14 +203,14 @@ export function confirmParseReview(jobId: number) {
 /**
  * SSE 订阅解析事件（含 lastSequenceNo 断线重放）。
  *
- * @param jobId          解析任务 id
+ * @param jobId          解析任务 id（必须用 string，避免 JS Number 精度丢失）
  * @param lastSequenceNo 客户端最后接收的 sequenceNo（0 表示全量重放）
  * @param onEvent        事件回调
  * @param onError        错误回调
  * @returns AbortController（用于断开）
  */
 export function streamParse(
-  jobId: number,
+  jobId: JobId,
   lastSequenceNo: number,
   onEvent: (evt: ParseSseEvent) => void,
   onError: (err: Error) => void,
@@ -185,7 +220,8 @@ export function streamParse(
     method: 'GET',
     headers: {
       Accept: 'text/event-stream',
-      Authorization: `Bearer ${localStorage.getItem('client_token') || ''}`,
+      // 兼容新旧 key：stores/user.ts 实际存 'token'，旧代码读 'client_token'
+      Authorization: `Bearer ${localStorage.getItem('token') || localStorage.getItem('client_token') || ''}`,
     },
     signal: ctrl.signal,
     credentials: 'include',

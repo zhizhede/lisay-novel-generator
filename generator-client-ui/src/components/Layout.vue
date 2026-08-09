@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, onMounted } from 'vue'
+import { storeToRefs } from 'pinia'
 import { useRouter } from 'vue-router'
 import {
   House,
@@ -16,13 +17,20 @@ import {
   Document,
   Coin,
   MagicStick,
+  Upload,
+  Loading,
 } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/stores/user'
-import { hasPermission, getCachedPermissions, getCachedMe, fetchMyPermissions, type ClientMeVO } from '@/api/auth'
+import { usePermissionStore } from '@/stores/permission'
+import { hasPermission, getCachedMe, type ClientMeVO } from '@/api/auth'
 
 const router = useRouter()
 const userStore = useUserStore()
+const permStore = usePermissionStore()
+
+// 把 perms ref 解构成响应式变量（在 computed 里可直接当 string[] 使用）
+const { perms: storePerms } = storeToRefs(permStore)
 
 // ──────────── 全部菜单（按 group 分组） ────────────
 
@@ -50,37 +58,46 @@ const ALL_MENUS: MenuItem[] = [
   { path: '/my/materials', title: '素材库', icon: Coin,     permission: 'novel:my-material:list',         group: '5 库' },
   { path: '/my/skill', title: 'Skill 库', icon: MagicStick, permission: 'novel:my-skill:list',            group: '5 库' },
 
+  // P4 M2.8 小说解析（3 个页面，对应 3 条权限码）
+  // 注意：进度/结果页菜单路径不带 :jobId（指向"任务选择器"页），避免 vue-router 把字面 ":jobId" 当参数名匹配失败
+  { path: '/client/parse/upload',   title: '小说解析 · 上传',  icon: Upload,    permission: 'novel:parser:list',   group: '小说解析' },
+  { path: '/client/parse/progress', title: '小说解析 · 进度',  icon: Loading,   permission: 'novel:parser:stream', group: '小说解析' },
+  { path: '/client/parse/result',   title: '小说解析 · 结果',  icon: Document,  permission: 'novel:parser:get',    group: '小说解析' },
+
   { path: '/about', title: '关于', icon: InfoFilled, group: '其他' },
 ]
 
-// ──────────── 启动时拉权限 ────────────
+// ──────────── 启动时拉权限 / 个人信息 ────────────
 
-const perms = ref<string[]>([])
-const me = ref<ClientMeVO | null>(null)
+const me = ref<ClientMeVO | null>(getCachedMe())
 
+/**
+ * Layout 挂载后强制刷新一次权限 + me（覆盖 main.ts 的 fire-and-forget，
+ * 拿到最新一份，确保菜单显示与守卫决策一致）。
+ */
 async function refreshAuth() {
-  try {
-    // perms 走新端点 /api/client/me/permissions
-    perms.value = await fetchMyPermissions()
-    // me 走 userStore.fetchMe()（调 /api/me，由 ClientController 处理）
-    if (userStore.isLoggedIn() && !userStore.userInfo) {
-      try { await userStore.fetchMe() } catch { /* ignore */ }
+  // 权限：强制刷新，覆盖 cache
+  await permStore.refresh()
+
+  // me：通过 userStore.fetchMe() 拉（调 /api/me，由 ClientMeAliasController 别名委托给 ClientController）
+  if (userStore.isLoggedIn() && !userStore.userInfo) {
+    try {
+      await userStore.fetchMe()
+    } catch {
+      /* ignore */
     }
-    // 把 userInfo 转成 ClientMeVO
-    const u: any = userStore.userInfo
-    if (u) {
-      me.value = {
-        userId: u.id,
-        username: u.username,
-        userType: 'USER',
-        roles: u.roles || [],
-      }
-      localStorage.setItem('client_me', JSON.stringify(me.value))
-    } else {
-      me.value = getCachedMe()
+  }
+
+  const u: any = userStore.userInfo
+  if (u) {
+    me.value = {
+      userId: u.id,
+      username: u.username,
+      userType: 'USER',
+      roles: u.roles || [],
     }
-  } catch {
-    perms.value = getCachedPermissions()
+    localStorage.setItem('client_me', JSON.stringify(me.value))
+  } else {
     me.value = getCachedMe()
   }
 }
@@ -90,7 +107,7 @@ onMounted(refreshAuth)
 // ──────────── 按权限过滤菜单 ────────────
 
 const visibleMenus = computed(() =>
-  ALL_MENUS.filter((m) => !m.permission || hasPermission(perms.value, m.permission))
+  ALL_MENUS.filter((m) => !m.permission || hasPermission(storePerms.value, m.permission))
 )
 
 // 把 5 库拆出单独展示
@@ -130,9 +147,11 @@ const avatarText = computed(() => displayName.value.charAt(0).toUpperCase())
 function onLogout() {
   if (!window.confirm('确定要退出登录吗？')) return
   userStore.logout().then(() => {
+    permStore.clear()
     ElMessage.success('已退出登录')
     router.replace('/auth')
   }).catch((e) => {
+    permStore.clear()
     ElMessage.error('退出登录时发生错误：' + (e?.message || '未知'))
     router.replace('/auth')
   })
@@ -183,8 +202,8 @@ function onLogout() {
       <el-header class="header">
         <span class="page-title">{{ $route.meta.title || 'Novel Generator' }}</span>
         <div class="header-right">
-          <el-tag v-if="perms.length" type="success" size="small">
-            {{ perms.length }} 权限
+          <el-tag v-if="storePerms.length" type="success" size="small">
+            {{ storePerms.length }} 权限
           </el-tag>
           <el-dropdown trigger="click">
             <div class="user-trigger">
