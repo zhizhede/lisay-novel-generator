@@ -106,6 +106,12 @@ public class NovelMaterialService {
         if (entity.getUseCount() == null) {
             entity.setUseCount(0);
         }
+        // Bug 3 修复：自动包装 JSONB 字段（payload / keywords）
+        // 前端现在允许用户输入自然文本，后端统一封装为合法 JSON。
+        // - payload：纯文本 → {"text":"..."}；已是 JSON 字符串则原样保留
+        // - keywords：逗号分隔 → ["k1","k2",...]
+        entity.setPayload(normalizePayload(form.getPayload()));
+        entity.setKeywords(normalizeKeywords(form.getKeywords()));
         materialMapper.insert(entity);
 
         if (form.getTagIds() != null) {
@@ -124,6 +130,13 @@ public class NovelMaterialService {
             throw new BizException(ResultCode.NOVEL_PROJECT_NOT_FOUND, "素材 id=" + id + " 不存在");
         }
         BeanUtils.copyProperties(form, entity, "id");
+        // Bug 3 修复：同步 JSON 包装
+        if (form.getPayload() != null) {
+            entity.setPayload(normalizePayload(form.getPayload()));
+        }
+        if (form.getKeywords() != null) {
+            entity.setKeywords(normalizeKeywords(form.getKeywords()));
+        }
         materialMapper.updateById(entity);
 
         if (form.getTagIds() != null) {
@@ -132,6 +145,73 @@ public class NovelMaterialService {
                 .eq(NovelMaterialTagRelationDO::getMaterialId, id));
             bindTags(id, form.getTagIds());
         }
+    }
+
+    /**
+     * 把 payload 字段规范化为合法 JSON 字符串。
+     * <p>输入已为合法 JSON 时直接保留；空 → {@code "{}"}；纯文本 → {@code {"text":"..."}}。
+     */
+    private String normalizePayload(String raw) {
+        if (raw == null || raw.isBlank()) return "{}";
+        String trimmed = raw.trim();
+        if ((trimmed.startsWith("{") && trimmed.endsWith("}"))
+                || (trimmed.startsWith("[") && trimmed.endsWith("]"))) {
+            // 已是合法 JSON 形态，原样保留（这里依赖 MyBatis/PG JSONB 校验合法性）
+            return raw;
+        }
+        return "{\"text\":" + escapeJsonString(raw) + "}";
+    }
+
+    /** 用最朴素的方式转义 JSON 字符串字面量（避免引入 Jackson 子包） */
+    private String escapeJsonString(String s) {
+        if (s == null) return "\"\"";
+        StringBuilder sb = new StringBuilder(s.length() + 4);
+        sb.append('"');
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            switch (c) {
+                case '"':  sb.append("\\\""); break;
+                case '\\': sb.append("\\\\"); break;
+                case '\b': sb.append("\\b"); break;
+                case '\f': sb.append("\\f"); break;
+                case '\n': sb.append("\\n"); break;
+                case '\r': sb.append("\\r"); break;
+                case '\t': sb.append("\\t"); break;
+                default:
+                    if (c < 0x20) {
+                        sb.append(String.format("\\u%04x", (int) c));
+                    } else {
+                        sb.append(c);
+                    }
+            }
+        }
+        sb.append('"');
+        return sb.toString();
+    }
+
+    /**
+     * 把 keywords 字段规范化为合法 JSON 数组字符串。
+     * <p>输入已为合法 JSON 数组时直接保留；逗号分隔 → JSON 数组；空 → {@code "[]"}。
+     */
+    private String normalizeKeywords(String raw) {
+        if (raw == null || raw.isBlank()) return "[]";
+        String trimmed = raw.trim();
+        if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+            return raw;
+        }
+        // 按中英文逗号 / 半角逗号切分
+        String[] parts = trimmed.split("[,，;；]+");
+        StringBuilder sb = new StringBuilder("[");
+        boolean first = true;
+        for (String p : parts) {
+            String t = p.trim();
+            if (t.isEmpty()) continue;
+            if (!first) sb.append(',');
+            sb.append('"').append(t.replace("\\", "\\\\").replace("\"", "\\\"")).append('"');
+            first = false;
+        }
+        sb.append(']');
+        return sb.toString();
     }
 
     /**

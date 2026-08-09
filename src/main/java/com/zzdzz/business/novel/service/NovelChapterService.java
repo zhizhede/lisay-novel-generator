@@ -1,6 +1,8 @@
 package com.zzdzz.business.novel.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.zzdzz.business.novel.api.form.NovelChapterCreateFormReq;
+import com.zzdzz.business.novel.api.form.NovelChapterUpdateFormReq;
 import com.zzdzz.business.novel.api.vo.NovelChapterDetailVO;
 import com.zzdzz.business.novel.api.vo.NovelChapterListVO;
 import com.zzdzz.business.novel.persistence.entity.NovelChapterDO;
@@ -11,6 +13,7 @@ import com.zzdzz.common.exception.BizException;
 import com.zzdzz.common.result.ResultCode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -78,6 +81,79 @@ public class NovelChapterService {
             }
         }
         return toDetailVO(ch, content);
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    //  P4 CRUD：手工录入 / 编辑 / 删除章节（仅草稿/已校对状态可改）
+    //  status=4（已发布）一律拒绝，需走版本快照（V2 补）。
+    // ═══════════════════════════════════════════════════════════════
+
+    @Transactional
+    public Long create(NovelChapterCreateFormReq form) {
+        if (form.getProjectId() == null) {
+            throw new BizException(ResultCode.BAD_REQUEST, "projectId 必填");
+        }
+        NovelChapterDO e = new NovelChapterDO();
+        BeanUtils.copyProperties(form, e);
+        e.setId(null);
+        if (e.getStatus() == null) {
+            e.setStatus((short) 0);
+        }
+        if (e.getWordCount() == null && form.getContent() != null) {
+            e.setWordCount(form.getContent().length());
+        }
+        chapterMapper.insert(e);
+        log.info("client create chapter id={} projectId={} chapterNo={}",
+                e.getId(), e.getProjectId(), e.getChapterNo());
+        return e.getId();
+    }
+
+    @Transactional
+    public void update(Long id, NovelChapterUpdateFormReq form) {
+        NovelChapterDO e = loadOrThrow(id);
+        // 硬约束：status=4（已发布）不可改，需走版本快照
+        if (e.getStatus() != null && e.getStatus() == 4) {
+            throw new BizException(ResultCode.NOVEL_INVALID_STATUS_TRANSITION,
+                    "已发布章节不可直接修改，请走版本快照接口（V2 阶段补）");
+        }
+        if (form.getTitle() != null) e.setTitle(form.getTitle());
+        if (form.getContent() != null) {
+            e.setContent(form.getContent());
+            e.setWordCount(form.getContent().length());
+        } else if (form.getWordCount() != null) {
+            e.setWordCount(form.getWordCount());
+        }
+        if (form.getChapterNo() != null) e.setChapterNo(form.getChapterNo());
+        if (form.getVolumeId() != null) e.setVolumeId(form.getVolumeId());
+        if (form.getChapterOutlineId() != null) e.setChapterOutlineId(form.getChapterOutlineId());
+        if (form.getStatus() != null) {
+            Short to = Short.parseShort(form.getStatus());
+            // 仅允许 0(草稿) / 3(已校对) 直写，其他被 service 拒绝
+            if (to != 0 && to != 3) {
+                throw new BizException(ResultCode.NOVEL_INVALID_STATUS_TRANSITION,
+                        "仅允许 0(草稿) / 3(已校对) 状态直写，其他状态由 AI 生成流程管理");
+            }
+            e.setStatus(to);
+        }
+        int affected = chapterMapper.updateById(e);
+        if (affected == 0) {
+            throw new BizException(ResultCode.INTERNAL_ERROR, "更新失败（可能版本冲突或已删除）");
+        }
+        log.info("client update chapter id={} status={}", id, e.getStatus());
+    }
+
+    @Transactional
+    public void delete(Long id) {
+        NovelChapterDO e = loadOrThrow(id);
+        if (e.getStatus() != null && e.getStatus() == 4) {
+            throw new BizException(ResultCode.NOVEL_INVALID_STATUS_TRANSITION,
+                    "已发布章节不可直接删除，请走归档流程");
+        }
+        int affected = chapterMapper.deleteById(id);
+        if (affected == 0) {
+            throw new BizException(ResultCode.INTERNAL_ERROR, "删除失败");
+        }
+        log.info("client delete chapter id={}", id);
     }
 
     // ------------------------------------------------------------------

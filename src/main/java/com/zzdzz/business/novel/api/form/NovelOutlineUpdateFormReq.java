@@ -1,5 +1,6 @@
 package com.zzdzz.business.novel.api.form;
 
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -25,10 +26,12 @@ public class NovelOutlineUpdateFormReq implements Serializable {
     @Pattern(regexp = "tree|flat")
     private String structureType;
 
-    @Min(1)
+    @Min(value = 1, message = "总章节数必须在 1-9999 之间")
+    @Max(value = 9999, message = "总章节数必须在 1-9999 之间")
     private Integer totalChapters;
 
-    @Min(0)
+    @Min(value = 0, message = "总卷数不能小于 0")
+    @Max(value = 999, message = "总卷数不能大于 999")
     private Integer totalVolumes;
 
     private String versionTag;

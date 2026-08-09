@@ -2,6 +2,8 @@ package com.zzdzz.business.novel.api.form;
 
 import lombok.Data;
 
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
 
 import java.io.Serializable;
@@ -13,6 +15,8 @@ import java.io.Serializable;
  * id 由路径参数提供，不在此处。
  *
  * <p>按 §3.6 强约束，FormReq 必须用 {@code @Data + @Valid} 可变。
+ *
+ * <p>P4 CRUD 阶段补全数字字段范围校验（深度防御）。
  */
 @Data
 public class NovelProjectUpdateFormReq implements Serializable {
@@ -25,8 +29,14 @@ public class NovelProjectUpdateFormReq implements Serializable {
 
     private Long styleGuideId;
 
+    /** 目标章节数（1-9999），null 表示不改 */
+    @Min(value = 1, message = "目标章节数必须在 1-9999 之间")
+    @Max(value = 9999, message = "目标章节数必须在 1-9999 之间")
     private Integer targetChapterCount;
 
+    /** 目标总字数（1000-9_999_999），null 表示不改 */
+    @Min(value = 1000, message = "目标字数必须在 1000-9,999,999 之间")
+    @Max(value = 9_999_999, message = "目标字数必须在 1000-9,999,999 之间")
     private Integer targetWordCount;
 
     @Size(max = 4096)

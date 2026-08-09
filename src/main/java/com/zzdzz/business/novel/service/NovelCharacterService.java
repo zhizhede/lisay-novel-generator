@@ -105,7 +105,7 @@ public class NovelCharacterService {
     public Long create(NovelCharacterCreateFormReq form) {
         NovelCharacterDO entity = new NovelCharacterDO();
         BeanUtils.copyProperties(form, entity);
-        if (form.getProjectId() != null) { entity.setProjectId(Long.parseLong(form.getProjectId())); }
+        if (form.getProjectId() != null) { entity.setProjectId(form.getProjectId()); }
         entity.setId(null);
         if (entity.getStatus() == null) {
             entity.setStatus((short) 0);
