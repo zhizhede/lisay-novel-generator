@@ -20,10 +20,12 @@ import com.zzdzz.business.novel.service.parser.internal.RagContextBuilder;
 import com.zzdzz.business.novel.service.parser.internal.StageExecutionResult;
 import com.zzdzz.business.novel.persistence.mapper.NovelParseJobMapper;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -232,25 +234,40 @@ public class DefaultChapterOutlineService extends AbstractParseStageService
      * 标记章节章纲生成成功。
      */
     private void markChapterSuccess(Long chapterId, Long materialId, String outline) {
-        NovelParseChapterDO update = new NovelParseChapterDO();
-        update.setId(chapterId);
-        update.setOutlineId(materialId);
-        update.setOutlineStatus((short) 2);
-        update.setOutlineContent(outline);
-        update.setOutlineGeneratedTime(OffsetDateTime.now());
-        update.setOutlineError(null);
-        chapterMapper.updateById(update);
+        // 必须直接修改 selectById 拿到的原对象（包含 version），
+        // 不能用 new + setVersion() —— BaseAuditEntity.version 是 public final 无 setter。
+        NovelParseChapterDO exist = chapterMapper.selectById(chapterId);
+        if (exist == null) {
+            log.warn("[markChapterSuccess] chapterId={} 不存在，跳过状态更新", chapterId);
+            return;
+        }
+        exist.setOutlineId(materialId);
+        exist.setOutlineStatus((short) 2);
+        exist.setOutlineContent(outline);
+        exist.setOutlineGeneratedTime(OffsetDateTime.now());
+        exist.setOutlineError(null);
+        int rows = chapterMapper.updateById(exist);
+        if (rows == 0) {
+            log.warn("[markChapterSuccess] chapterId={} update 影响 0 行（乐观锁冲突 / 记录已删除？）", chapterId);
+        }
     }
 
     /**
      * 标记章节章纲生成失败。
      */
     private void markChapterFailed(NovelParseChapterDO chapter, String errorCode, String errorMessage) {
-        NovelParseChapterDO update = new NovelParseChapterDO();
-        update.setId(chapter.getId());
-        update.setOutlineStatus((short) 3);
-        update.setOutlineError(errorCode + ": " + errorMessage);
-        chapterMapper.updateById(update);
+        // 必须重新 selectById 拿最新 version（乐观锁），否则 updateById 静默失败。
+        NovelParseChapterDO exist = chapterMapper.selectById(chapter.getId());
+        if (exist == null) {
+            log.warn("[markChapterFailed] chapterId={} 不存在，跳过状态更新", chapter.getId());
+            return;
+        }
+        exist.setOutlineStatus((short) 3);
+        exist.setOutlineError(errorCode + ": " + errorMessage);
+        int rows = chapterMapper.updateById(exist);
+        if (rows == 0) {
+            log.warn("[markChapterFailed] chapterId={} update 影响 0 行（乐观锁冲突）", chapter.getId());
+        }
         eventPublisher.publishChapterDone(
                 chapter.getJobId(),
                 ParseStage.CHAPTER_OUTLINE,
@@ -275,4 +292,5 @@ public class DefaultChapterOutlineService extends AbstractParseStageService
                 || lower.contains("temporarily")
                 || lower.contains("connection");
     }
+
 }
