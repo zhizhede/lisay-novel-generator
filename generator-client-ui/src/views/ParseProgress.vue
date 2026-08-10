@@ -26,6 +26,7 @@ import {
   confirmParseReview,
   listParseJobs,
   deleteParseJob,
+  retryChapterOutline,
   type ParseJobDetail,
   type ParseSseEvent,
   type ChapterInstruction,
@@ -139,6 +140,9 @@ const events = ref<Array<{ time: string; event: string; message: string; seq: nu
 let lastSequenceNo = 0
 let abortFn: (() => void) | null = null
 
+// 正在重试的章节 id 集合（用于禁用按钮 + 显示 loading）
+const retryingChapterIds = ref<Set<number>>(new Set())
+
 function pushEvent(evt: ParseSseEvent) {
   const message = String(evt.payload?.message || evt.payload?.status || evt.event || '')
   events.value.push({
@@ -152,6 +156,29 @@ function pushEvent(evt: ParseSseEvent) {
   }
   // 更新最后接收的 sequenceNo（用于断线重连）
   lastSequenceNo = Math.max(lastSequenceNo, evt.sequenceNo || 0)
+
+  // ──── chapter_retry 特殊处理（单章重试事件，详见 DefaultParseEventPublisher）──
+  if (evt.event === 'chapter_retry') {
+    const cid = Number(evt.payload?.chapterId)
+    const status = String(evt.payload?.status || '')
+    if (cid > 0 && (status === 'SUCCESS' || status === 'FAILED' || status === 'REJECTED')) {
+      // 重试结束：移除 loading 状态 + 全量刷新任务详情（让 outlineStatus 同步）
+      retryingChapterIds.value.delete(cid)
+      void loadJob()
+      if (status === 'SUCCESS') {
+        ElMessage.success(`章节 #${evt.payload?.chapterIndex ?? cid} 重试成功`)
+      } else if (status === 'FAILED') {
+        ElMessage.error(`章节 #${evt.payload?.chapterIndex ?? cid} 重试仍失败：${evt.payload?.message || ''}`)
+      } else if (status === 'REJECTED') {
+        ElMessage.warning(`章节 #${cid} 重试被拒绝：${evt.payload?.message || ''}`)
+      }
+    } else if (cid > 0 && status === 'STARTED') {
+      // STARTED 已通过 retryingChapterIds 提前置位，这里只追加事件流
+      void loadJob()
+    }
+    return
+  }
+
   // 刷新任务详情（阶段/进度可能变了）
   void loadJob()
 }
@@ -238,6 +265,58 @@ async function confirmAdvance() {
     const msg = e instanceof Error ? e.message : String(e)
     ElMessage.error('确认失败：' + msg)
   }
+}
+
+// ──── 单章重试（以章节为单位） ────
+//
+//   触发条件：仅 outlineStatus=3（失败）的章节可重试；
+//   后端 POST /api/client/parser/{jobId}/chapters/{chapterId}/retry-outline
+//   立即返回 202，LLM 调用在线程池异步执行。
+//
+//   状态同步：通过 SSE chapter_retry 事件回推 STARTED → SUCCESS/FAILED/REJECTED，
+//   pushEvent() 监听该事件并自动 loadJob() 刷新该行状态。
+//
+//   按钮 disabled 状态：retryingChapterIds 集合跟踪正在重试的章节，
+//   防止用户连点导致重复请求。
+
+async function retryOutline(row: { id: number; chapterIndex?: number; outlineStatus?: number }) {
+  if (row.outlineStatus !== 3) {
+    ElMessage.warning('仅失败的章节可重试')
+    return
+  }
+  if (retryingChapterIds.value.has(row.id)) return
+
+  try {
+    await ElMessageBox.confirm(
+      `确定重试章节 #${row.chapterIndex} 的章纲生成吗？\n（异步执行，完成后会通过消息通知）`,
+      '单章重试',
+      {
+        type: 'warning',
+        confirmButtonText: '开始重试',
+        cancelButtonText: '取消',
+        // 修弹窗定位：Element Plus 默认不居中，弹窗会偏向页面顶部对齐。
+        // 传 center: true 让弹窗视口居中（Options API 官方支持）。
+        center: true,
+      }
+    )
+  } catch { return }
+
+  // 乐观置位：立即加入 retryingChapterIds，让按钮显示 loading
+  retryingChapterIds.value.add(row.id)
+  try {
+    await retryChapterOutline(jobId.value, row.id)
+    ElMessage.info(`章节 #${row.chapterIndex} 重试中...`)
+  } catch (e: unknown) {
+    // HTTP 失败：撤回 retryingChapterIds（SSE 不会到达）
+    retryingChapterIds.value.delete(row.id)
+    const msg = e instanceof Error ? e.message : String(e)
+    ElMessage.error('重试请求失败：' + msg)
+  }
+}
+
+// ──── 章节状态显示辅助（用于按钮 disabled 状态） ────
+function isChapterRetrying(chapterId: number): boolean {
+  return retryingChapterIds.value.has(chapterId)
 }
 
 // ──── 章节操作辅助 ────
@@ -399,6 +478,22 @@ const isFailed = computed(() => job.value?.job.stage === 'FAILED')
                   <el-tag v-if="row.reviewStatus === 1" type="success" size="small">已审</el-tag>
                   <el-tag v-else-if="row.reviewStatus === 2" type="warning" size="small">已改</el-tag>
                   <el-tag v-else size="small">待审</el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column label="操作" width="100" fixed="right">
+                <template #default="{ row }">
+                  <!-- 仅 outlineStatus=3（失败）的章节显示重试按钮 -->
+                  <el-button
+                    v-if="row.outlineStatus === 3"
+                    type="primary"
+                    size="small"
+                    plain
+                    :icon="Refresh"
+                    :loading="isChapterRetrying(row.id)"
+                    @click.stop="retryOutline(row)"
+                  >
+                    {{ isChapterRetrying(row.id) ? '重试中' : '重试' }}
+                  </el-button>
                 </template>
               </el-table-column>
             </el-table>

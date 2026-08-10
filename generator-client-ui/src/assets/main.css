@@ -23,3 +23,10 @@ a {
   color: var(--el-color-primary);
   text-decoration: none;
 }
+
+/* 兜底：把 ElMessageBox 提到最高层，避免被 el-tabs / el-table 的 stacking context 压住 */
+.el-message-box__wrapper,
+.el-overlay,
+.el-message-box {
+  z-index: 9999 !important;
+}

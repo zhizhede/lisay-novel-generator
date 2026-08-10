@@ -198,6 +198,28 @@ export function deleteParseJob(jobId: JobId) {
   return request.delete<void>(`/client/parser/${jobId}`)
 }
 
+/**
+ * 以章节为单位重试章纲生成（异步）。
+ *
+ * <p>仅 {@code outlineStatus=3}（失败）的章节可触发。后端立即返回 200，
+ * 实际 LLM 调用在 {@code novelParseExecutor} 线程池异步执行。
+ * 进度通过 SSE {@code chapter_retry} 事件实时回推：
+ * <ul>
+ *   <li>STARTED — 状态已重置（status=3 → 0），即将调 LLM</li>
+ *   <li>SUCCESS — 章纲生成成功（status=2）</li>
+ *   <li>FAILED — 章纲生成仍失败（status=3 + outline_error 已写入）</li>
+ *   <li>REJECTED — 校验未通过（章节不存在 / 已成功 / 不属于该任务）</li>
+ * </ul>
+ * </p>
+ *
+ * @param jobId     解析任务 id（string 避免 JS Number 精度丢失）
+ * @param chapterId 章节 id（number，MyBatis-Plus Long 主键在 chapter 表内通常 < Number.MAX_SAFE_INTEGER）
+ * @returns Promise&lt;void&gt; — 后端 HTTP 200 即视为请求已受理
+ */
+export function retryChapterOutline(jobId: JobId, chapterId: number) {
+  return request.post<void>(`/client/parser/${jobId}/chapters/${chapterId}/retry-outline`)
+}
+
 // ──────────── SSE 订阅 ────────────
 
 /**
