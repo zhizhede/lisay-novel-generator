@@ -406,9 +406,11 @@ onMounted(loadAll)
     <!-- Model 弹窗 -->
     <el-dialog
       v-model="modelDialogVisible"
+      class="nsg-dialog"
       :title="editingModel ? `编辑私有 Model #${editingModel.id}` : '新建私有 Model'"
       width="640px"
       :close-on-click-modal="false"
+      append-to-body
     >
       <el-form ref="modelFormRef" :model="modelForm" :rules="modelRules" label-width="120px">
         <el-form-item label="Code" prop="modelCode">
@@ -467,9 +469,11 @@ onMounted(loadAll)
     <!-- Provider 弹窗 -->
     <el-dialog
       v-model="providerDialogVisible"
+      class="nsg-dialog"
       :title="editingProvider ? `编辑私有 Provider #${editingProvider.id}` : '新建私有 Provider'"
       width="640px"
       :close-on-click-modal="false"
+      append-to-body
     >
       <el-form ref="providerFormRef" :model="providerForm" :rules="providerRules" label-width="120px">
         <el-form-item label="Code" prop="providerCode">
@@ -506,7 +510,7 @@ onMounted(loadAll)
     </el-dialog>
 
     <!-- 连通性测试结果弹窗 -->
-    <el-dialog v-model="testDialogVisible" title="连通性测试结果" width="640px">
+    <el-dialog v-model="testDialogVisible" class="nsg-dialog" title="连通性测试结果" width="640px" append-to-body>
       <div v-loading="testLoading">
         <el-alert
           v-if="testResult?.success"

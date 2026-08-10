@@ -5,6 +5,7 @@
 <template>
   <el-dialog
     v-model="visible"
+    class="nsg-dialog"
     :title="`详情 · ${title}`"
     width="640px"
     :close-on-click-modal="true"

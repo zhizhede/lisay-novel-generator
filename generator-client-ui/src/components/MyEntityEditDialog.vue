@@ -1,6 +1,7 @@
 <template>
   <el-dialog
     :model-value="modelValue"
+    class="nsg-dialog"
     :title="title"
     :width="width"
     :close-on-click-modal="false"

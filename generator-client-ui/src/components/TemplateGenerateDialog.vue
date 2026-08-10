@@ -17,86 +17,97 @@
   <el-dialog
     v-model="dialogVisible"
     :title="title"
-    width="960px"
+    class="nsg-dialog"
+    width="880px"
     :close-on-click-modal="false"
     :close-on-press-escape="!generating"
+    append-to-body
     @close="handleClose"
   >
     <div class="tg-dialog">
       <div class="tg-left">
-        <el-form :model="form" label-position="top" size="default">
-          <el-form-item label="Skill 模板">
-            <el-select v-model="form.skillCode" placeholder="选择 Skill" filterable :disabled="generating" @change="onSkillChange">
-              <el-option v-for="s in skillCodes" :key="s.code" :label="`${s.name} (${s.code})`" :value="s.code">
-                <div class="skill-option">
-                  <span>{{ s.name }}</span>
-                  <span class="skill-code">{{ s.code }}</span>
-                </div>
-              </el-option>
-            </el-select>
-          </el-form-item>
+        <div class="nsg-dialog-section">
+          <div class="nsg-dialog-section__title">Skill & 骨架</div>
+          <div class="nsg-dialog-section__hint">选择生成技能与字段骨架，未指定骨架则用 Skill 内置默认</div>
+          <el-form :model="form" label-position="top" size="default">
+            <el-form-item label="Skill 模板">
+              <el-select v-model="form.skillCode" placeholder="选择 Skill" filterable :disabled="generating" @change="onSkillChange">
+                <el-option v-for="s in skillCodes" :key="s.code" :label="`${s.name} (${s.code})`" :value="s.code">
+                  <div class="skill-option">
+                    <span class="skill-option__name">⌬ {{ s.name }}</span>
+                    <span class="skill-code">{{ s.code }}</span>
+                  </div>
+                </el-option>
+              </el-select>
+            </el-form-item>
 
-          <el-form-item label="骨架模板">
-            <el-select v-model="form.skeletonCode" placeholder="默认（不指定）" clearable :disabled="generating" filterable>
-              <el-option v-for="t in templates" :key="t.code" :label="`${t.name} · ${t.fieldCount} 字段`" :value="t.code" />
-            </el-select>
-          </el-form-item>
+            <el-form-item label="骨架模板">
+              <el-select v-model="form.skeletonCode" placeholder="默认（不指定）" clearable :disabled="generating" filterable>
+                <el-option v-for="t in templates" :key="t.code" :label="`${t.name} · ${t.fieldCount} 字段`" :value="t.code" />
+              </el-select>
+            </el-form-item>
+          </el-form>
+        </div>
 
-          <el-form-item :label="inputLabel" required>
-            <el-input
-              v-model="form.userInput"
-              type="textarea"
-              :rows="6"
-              :placeholder="inputPlaceholder"
-              :disabled="generating"
-              maxlength="2000"
-              show-word-limit
-            />
-          </el-form-item>
+        <div class="nsg-dialog-section">
+          <div class="nsg-dialog-section__title">{{ inputLabel }}</div>
+          <el-form :model="form" label-position="top" size="default">
+            <el-form-item required>
+              <el-input
+                v-model="form.userInput"
+                type="textarea"
+                :rows="6"
+                :placeholder="inputPlaceholder"
+                :disabled="generating"
+                maxlength="2000"
+                show-word-limit
+              />
+            </el-form-item>
 
-          <el-form-item v-if="kind === 'material'" label="素材类型">
-            <el-select v-model="form.materialCategory" :disabled="generating">
-              <el-option label="设定" value="setting" />
-              <el-option label="物品" value="item" />
-              <el-option label="势力" value="faction" />
-              <el-option label="事件" value="event" />
-              <el-option label="地点" value="place" />
-            </el-select>
-          </el-form-item>
+            <el-form-item v-if="kind === 'material'" label="素材类型">
+              <el-select v-model="form.materialCategory" :disabled="generating">
+                <el-option label="设定" value="setting" />
+                <el-option label="物品" value="item" />
+                <el-option label="势力" value="faction" />
+                <el-option label="事件" value="event" />
+                <el-option label="地点" value="place" />
+              </el-select>
+            </el-form-item>
+          </el-form>
 
           <div class="actions">
             <el-button text @click="clearResumeCache" v-if="hasResumableCache">清除中断缓存</el-button>
             <el-button :icon="Refresh" :disabled="generating" @click="loadSkills">刷新 Skill 列表</el-button>
           </div>
-        </el-form>
+        </div>
       </div>
 
       <div class="tg-right">
         <div class="output-header">
-          <span>生成结果</span>
-          <el-tag v-if="generating" type="warning" size="small">
-            <el-icon class="is-loading"><Loading /></el-icon>
-            {{ progressLabel }}
-          </el-tag>
-          <el-tag v-else-if="errorMessage" type="danger" size="small">失败</el-tag>
-          <el-tag v-else-if="outputContent" type="success" size="small">完成</el-tag>
+          <span class="output-header__title">⌽ 生成结果</span>
+          <div class="output-header__tags">
+            <el-tag v-if="generating" type="warning" size="small">
+              <el-icon class="is-loading"><Loading /></el-icon>
+              {{ progressLabel }}
+            </el-tag>
+            <el-tag v-else-if="errorMessage" type="danger" size="small">失败</el-tag>
+            <el-tag v-else-if="outputContent" type="success" size="small">完成</el-tag>
+          </div>
         </div>
 
-        <div class="output-body" ref="outputRef">
+        <div class="nsg-output output-body" ref="outputRef">
           <div v-if="!generating && !outputContent && !errorMessage" class="output-empty">等待生成…</div>
-          <pre v-else-if="kind === 'character-profile' && streamingLayers.length" class="output-streaming">
-            <template v-for="(layer, idx) in streamingLayers" :key="`${layer.layer}-${idx}`">
-              <div class="layer-block" :class="{ 'layer-failed': layer.type === 'layer_failed', 'layer-done': layer.type === 'layer_done' }">
-                <div class="layer-title">第 {{ layer.layer }} 层
-                  <el-tag v-if="layer.type === 'delta'" size="small" type="warning">streaming…</el-tag>
-                  <el-tag v-else-if="layer.type === 'layer_done'" size="small" type="success">已完成</el-tag>
-                  <el-tag v-else-if="layer.type === 'layer_failed'" size="small" type="danger">失败</el-tag>
-                </div>
-                <div v-if="layer.type === 'layer_failed' && layer.payload?.error" class="layer-error">{{ layer.payload.error }}</div>
-                <div v-else class="layer-content">{{ layer.text }}<span v-if="layer.type === 'delta'" class="caret">▍</span></div>
+          <div v-else-if="kind === 'character-profile' && streamingLayers.length" class="output-streaming">
+            <div v-for="(layer, idx) in streamingLayers" :key="`${layer.layer}-${idx}`" class="layer-block" :class="{ 'layer-failed': layer.type === 'layer_failed', 'layer-done': layer.type === 'layer_done' }">
+              <div class="layer-title">第 {{ layer.layer }} 层
+                <el-tag v-if="layer.type === 'delta'" size="small" type="warning">streaming…</el-tag>
+                <el-tag v-else-if="layer.type === 'layer_done'" size="small" type="success">已完成</el-tag>
+                <el-tag v-else-if="layer.type === 'layer_failed'" size="small" type="danger">失败</el-tag>
               </div>
-            </template>
-          </pre>
+              <div v-if="layer.type === 'layer_failed' && layer.payload?.error" class="layer-error">{{ layer.payload.error }}</div>
+              <div v-else class="layer-content">{{ layer.text }}<span v-if="layer.type === 'delta'" class="caret">▍</span></div>
+            </div>
+          </div>
           <pre v-else-if="outputContent" class="output-content">{{ outputContent }}<span v-if="generating" class="caret">▍</span></pre>
           <el-alert v-else-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
         </div>
@@ -462,22 +473,167 @@ function handleAdopt() {
 </script>
 
 <style scoped>
-.tg-dialog { display: grid; grid-template-columns: 380px 1fr; gap: 16px; min-height: 520px; }
-.tg-left { border-right: 1px solid #ebeef5; padding-right: 12px; }
-.tg-right { display: flex; flex-direction: column; min-height: 520px; }
-.output-header { display: flex; gap: 8px; align-items: center; padding: 8px 12px; background: #f5f7fa; border-radius: 4px; font-weight: 600; margin-bottom: 8px; }
-.output-body { flex: 1; background: #1f2d3d; color: #e6e23c; border-radius: 4px; padding: 12px; font-family: 'Courier New', monospace; font-size: 13px; overflow: auto; white-space: pre-wrap; word-break: break-word; min-height: 360px; max-height: 480px; }
-.output-content { margin: 0; color: #e6e23c; }
-.output-empty { color: #909399; text-align: center; padding-top: 140px; }
-.output-streaming .layer-block { margin-bottom: 12px; border-left: 3px solid #409eff; padding-left: 8px; }
-.output-streaming .layer-block.layer-done { border-left-color: #67c23a; }
-.output-streaming .layer-block.layer-failed { border-left-color: #f56c6c; }
-.layer-error { color: #f56c6c; font-size: 12px; padding: 4px 8px; background: rgba(245, 108, 108, 0.1); border-radius: 4px; margin-bottom: 4px; }
-.caret { display: inline-block; animation: blink 1s infinite; color: #67c23a; }
+/* ---- 双栏网格 ---- */
+.tg-dialog {
+  display: grid;
+  grid-template-columns: 360px 1fr;
+  gap: 20px;
+  min-height: 520px;
+}
+.tg-left {
+  border-right: 1px solid var(--nsg-border-light);
+  padding-right: 16px;
+}
+.tg-right {
+  display: flex;
+  flex-direction: column;
+  min-height: 520px;
+  gap: 10px;
+}
+
+/* ---- 输出区头部 ---- */
+.output-header {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  background: var(--nsg-surface-raised);
+  border-radius: 8px;
+  border: 1px solid var(--nsg-border-light);
+}
+.output-header__title {
+  font-weight: 600;
+  color: var(--nsg-text-primary);
+  font-size: 13px;
+}
+.output-header__tags {
+  display: flex;
+  gap: 6px;
+}
+
+/* ---- 输出区（NSG 浅色卡片） ---- */
+.output-body {
+  flex: 1;
+  min-height: 360px;
+  max-height: 480px;
+  font-size: 13px;
+  line-height: 1.75;
+}
+.output-content {
+  margin: 0;
+  font-family: 'JetBrains Mono', 'SF Mono', 'Consolas', monospace;
+  color: var(--nsg-text-primary);
+}
+.output-empty {
+  color: var(--nsg-text-secondary);
+  text-align: center;
+  padding-top: 140px;
+  font-size: 13px;
+}
+
+/* ---- 角色档案 5 层流式 ---- */
+.output-streaming {
+  font-size: 13px;
+}
+.output-streaming .layer-block {
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  background: var(--nsg-color-brand-violet-50, #F5F1FF);
+  border-left: 3px solid var(--nsg-color-brand-blue-500);
+  border-radius: 0 6px 6px 0;
+}
+.output-streaming .layer-block.layer-done {
+  border-left-color: var(--nsg-color-success);
+  background: var(--nsg-color-success-bg);
+}
+.output-streaming .layer-block.layer-failed {
+  border-left-color: var(--nsg-color-danger);
+  background: var(--nsg-color-danger-bg);
+}
+.layer-title {
+  color: var(--nsg-color-brand-violet-700);
+  font-weight: 600;
+  margin-bottom: 6px;
+  font-size: 12px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.layer-content {
+  white-space: pre-wrap;
+  color: var(--nsg-text-primary);
+}
+.layer-error {
+  color: var(--nsg-color-danger);
+  font-size: 12px;
+  padding: 4px 8px;
+  background: rgba(239, 68, 68, 0.1);
+  border-radius: 4px;
+  margin-bottom: 4px;
+}
+.caret {
+  display: inline-block;
+  animation: blink 1s infinite;
+  color: var(--nsg-color-brand-violet-500);
+  font-weight: bold;
+}
 @keyframes blink { 50% { opacity: 0; } }
+
+/* ---- Skill 选项 ---- */
+.skill-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+}
+.skill-option__name {
+  font-weight: 500;
+  color: var(--nsg-text-primary);
+}
+.skill-code {
+  color: var(--nsg-text-secondary);
+  font-size: 12px;
+  font-family: 'JetBrains Mono', monospace;
+}
+
 .output-meta { margin-top: 8px; }
-.skill-option { display: flex; align-items: center; gap: 8px; }
-.skill-code { color: #909399; font-size: 12px; }
-.actions { display: flex; gap: 8px; justify-content: space-between; }
-.dialog-footer { display: flex; gap: 8px; justify-content: flex-end; }
+
+.actions {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  margin-top: 8px;
+}
+.dialog-footer {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+/* ---- 响应式：小屏折叠 ---- */
+@media (max-width: 760px) {
+  .tg-dialog { grid-template-columns: 1fr; }
+  .tg-left { border-right: none; border-bottom: 1px solid var(--nsg-border-light); padding-right: 0; padding-bottom: 12px; }
+}
+
+/* ---- 沉浸主题 ---- */
+[data-theme="immersive"] .tg-left { border-right-color: rgba(20,184,166,.2); }
+[data-theme="immersive"] .output-header { background: #0f4949; border-color: rgba(20,184,166,.25); }
+[data-theme="immersive"] .layer-block { background: rgba(20,184,166,.08); }
+[data-theme="immersive"] .layer-block.layer-done { background: rgba(16,185,129,.12); }
+[data-theme="immersive"] .layer-block.layer-failed { background: rgba(239,68,68,.12); }
+[data-theme="immersive"] .layer-title { color: #5EEAD4; }
+
+/* ---- Bauhaus 主题 ---- */
+[data-theme="bauhaus"] .tg-left { border-right: 2px solid #0019FF; }
+[data-theme="bauhaus"] .output-header {
+  background: #FFE600;
+  border: 2px solid #0019FF;
+  border-radius: 0;
+}
+[data-theme="bauhaus"] .output-header__title { color: #0019FF; }
+[data-theme="bauhaus"] .output-body { border: 2px solid #0019FF; border-radius: 0; }
+[data-theme="bauhaus"] .layer-block { border-radius: 0; border-left: 6px solid #0019FF; }
 </style>

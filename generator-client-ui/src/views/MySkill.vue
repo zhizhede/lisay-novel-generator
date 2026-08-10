@@ -54,6 +54,7 @@
     <!-- 详情弹窗：显示 systemPrompt 完整正文 -->
     <el-dialog
       v-model="detailVisible"
+      class="nsg-dialog"
       :title="`Skill 详情：${currentSkill?.code}`"
       width="800px"
       append-to-body
