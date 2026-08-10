@@ -62,7 +62,7 @@
       </el-tabs>
     </el-card>
 
-    <el-dialog v-model="dialogVisible" title="新建世界观" width="500px">
+    <el-dialog v-model="dialogVisible" class="nsg-dialog" title="新建世界观" width="500px" append-to-body>
       <el-form label-position="top">
         <el-form-item label="项目">
           <el-select v-model="form.projectId">

@@ -274,9 +274,11 @@ onMounted(loadList)
     <!-- 表单弹窗 -->
     <el-dialog
       v-model="dialogVisible"
+      class="nsg-dialog"
       :title="editing ? `编辑 Model #${editing.id}` : '新建全局 Model'"
       width="640px"
       :close-on-click-modal="false"
+      append-to-body
     >
       <el-form ref="formRef" :model="form" :rules="rules" label-width="120px">
         <el-form-item label="Code" prop="modelCode">
@@ -327,7 +329,7 @@ onMounted(loadList)
     </el-dialog>
 
     <!-- 连通性测试结果弹窗 -->
-    <el-dialog v-model="testDialogVisible" title="连通性测试结果" width="640px">
+    <el-dialog v-model="testDialogVisible" class="nsg-dialog" title="连通性测试结果" width="640px" append-to-body>
       <div v-loading="testLoading">
         <el-alert
           v-if="testResult?.success"

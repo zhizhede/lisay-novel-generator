@@ -54,7 +54,7 @@
       />
     </el-card>
 
-    <el-dialog v-model="dialogVisible" :title="editingId ? '编辑素材' : '新建素材'" width="600px">
+    <el-dialog v-model="dialogVisible" class="nsg-dialog" :title="editingId ? '编辑素材' : '新建素材'" width="600px" append-to-body>
       <el-form label-position="top">
         <el-form-item label="code" required>
           <el-input v-model="form.code" />

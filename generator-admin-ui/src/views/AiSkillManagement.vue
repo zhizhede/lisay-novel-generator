@@ -76,9 +76,11 @@
     <!-- 编辑弹窗 -->
     <el-dialog
       v-model="editDialogVisible"
+      class="nsg-dialog"
       :title="`编辑 Skill · ${editing?.code ?? ''}`"
       width="880px"
       :close-on-click-modal="false"
+      append-to-body
     >
       <el-form v-if="editing" :model="editForm" label-position="top" v-loading="editLoading">
         <el-row :gutter="12">
@@ -129,8 +131,10 @@
     <!-- 审计弹窗 -->
     <el-dialog
       v-model="auditDialogVisible"
+      class="nsg-dialog"
       :title="`审计 · ${auditCode}`"
       width="880px"
+      append-to-body
     >
       <div v-loading="auditLoading">
         <el-table v-if="auditList.length" :data="auditList" stripe size="small">
@@ -163,7 +167,7 @@
     </el-dialog>
 
     <!-- Diff 弹窗 -->
-    <el-dialog v-model="diffDialogVisible" title="内容变更 Diff" width="960px">
+    <el-dialog v-model="diffDialogVisible" class="nsg-dialog" title="内容变更 Diff" width="880px" append-to-body>
       <div v-loading="false" class="diff-container">
         <h4>变更前</h4>
         <pre class="diff-block">{{ diffBefore }}</pre>

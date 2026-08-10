@@ -221,9 +221,11 @@ onMounted(loadList)
     <!-- 表单弹窗 -->
     <el-dialog
       v-model="dialogVisible"
+      class="nsg-dialog"
       :title="editing ? `编辑 Provider #${editing.id}` : '新建全局 Provider'"
       width="640px"
       :close-on-click-modal="false"
+      append-to-body
     >
       <el-form ref="formRef" :model="form" :rules="rules" label-width="120px">
         <el-form-item label="Code" prop="providerCode">

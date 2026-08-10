@@ -128,9 +128,11 @@ async function handleSubmit() {
 <template>
   <el-dialog
     v-model="visible"
+    class="nsg-dialog"
     :title="isEdit ? `编辑项目 #${editing?.id}` : '新建项目'"
     width="640px"
     :close-on-click-modal="false"
+    append-to-body
   >
     <!-- 新建模式 -->
     <el-form
@@ -141,27 +143,38 @@ async function handleSubmit() {
       label-width="120px"
       @submit.prevent
     >
-      <el-form-item label="项目编码" prop="code">
-        <el-input v-model="createForm.code" placeholder="2-64 字符，字母数字下划线连字符" />
-      </el-form-item>
-      <el-form-item label="项目名" prop="title">
-        <el-input v-model="createForm.title" />
-      </el-form-item>
-      <el-form-item label="题材">
-        <el-input v-model="createForm.genre" placeholder="如：玄幻 / 都市 / 科幻" />
-      </el-form-item>
-      <el-form-item label="目标章节数">
-        <el-input-number v-model="createForm.targetChapterCount" :min="1" :max="10000" />
-      </el-form-item>
-      <el-form-item label="目标字数">
-        <el-input-number v-model="createForm.targetWordCount" :min="1000" :max="10000000" :step="10000" />
-      </el-form-item>
-      <el-form-item label="风格指南 ID">
-        <el-input-number v-model="createForm.styleGuideId" :min="0" />
-      </el-form-item>
-      <el-form-item label="项目简介">
-        <el-input v-model="createForm.description" type="textarea" :rows="3" />
-      </el-form-item>
+      <div class="nsg-dialog-section">
+        <div class="nsg-dialog-section__title">项目元数据</div>
+        <el-form-item label="项目编码" prop="code">
+          <el-input v-model="createForm.code" placeholder="2-64 字符，字母数字下划线连字符" />
+        </el-form-item>
+        <el-form-item label="项目名" prop="title">
+          <el-input v-model="createForm.title" />
+        </el-form-item>
+        <el-form-item label="题材">
+          <el-input v-model="createForm.genre" placeholder="如：玄幻 / 都市 / 科幻" />
+        </el-form-item>
+      </div>
+
+      <div class="nsg-dialog-section">
+        <div class="nsg-dialog-section__title">目标设定</div>
+        <el-form-item label="目标章节数">
+          <el-input-number v-model="createForm.targetChapterCount" :min="1" :max="10000" />
+        </el-form-item>
+        <el-form-item label="目标字数">
+          <el-input-number v-model="createForm.targetWordCount" :min="1000" :max="10000000" :step="10000" />
+        </el-form-item>
+        <el-form-item label="风格指南 ID">
+          <el-input-number v-model="createForm.styleGuideId" :min="0" />
+        </el-form-item>
+      </div>
+
+      <div class="nsg-dialog-section">
+        <div class="nsg-dialog-section__title">项目简介</div>
+        <el-form-item>
+          <el-input v-model="createForm.description" type="textarea" :rows="3" />
+        </el-form-item>
+      </div>
     </el-form>
 
     <!-- 编辑模式 -->
@@ -173,43 +186,58 @@ async function handleSubmit() {
       label-width="120px"
       @submit.prevent
     >
-      <el-form-item label="项目编码">
-        <el-input v-model="editForm.code" disabled />
-      </el-form-item>
-      <el-form-item label="项目名" prop="title">
-        <el-input v-model="editForm.title" />
-      </el-form-item>
-      <el-form-item label="题材">
-        <el-input v-model="editForm.genre" />
-      </el-form-item>
-      <el-form-item label="目标章节数">
-        <el-input-number v-model="editForm.targetChapterCount" :min="1" :max="10000" />
-      </el-form-item>
-      <el-form-item label="目标字数">
-        <el-input-number v-model="editForm.targetWordCount" :min="1000" :max="10000000" :step="10000" />
-      </el-form-item>
-      <el-form-item label="风格指南 ID">
-        <el-input-number v-model="editForm.styleGuideId" :min="0" />
-      </el-form-item>
-      <el-form-item label="项目简介">
-        <el-input v-model="editForm.description" type="textarea" :rows="3" />
-      </el-form-item>
-      <el-form-item label="状态">
-        <el-select v-model="editForm.status" style="width: 100%">
-          <el-option
-            v-for="s in NOVEL_STATUS_OPTIONS"
-            :key="s.value"
-            :label="s.label"
-            :value="s.value"
-          />
-        </el-select>
-      </el-form-item>
-      <el-form-item v-if="editForm.version !== undefined" label="乐观锁版本">
-        <el-tag>v{{ editForm.version }}</el-tag>
-        <span style="margin-left: 8px; color: #909399; font-size: 12px">
-          每次更新自动 +1
-        </span>
-      </el-form-item>
+      <div class="nsg-dialog-section">
+        <div class="nsg-dialog-section__title">项目元数据</div>
+        <el-form-item label="项目编码">
+          <el-input v-model="editForm.code" disabled />
+        </el-form-item>
+        <el-form-item label="项目名" prop="title">
+          <el-input v-model="editForm.title" />
+        </el-form-item>
+        <el-form-item label="题材">
+          <el-input v-model="editForm.genre" />
+        </el-form-item>
+      </div>
+
+      <div class="nsg-dialog-section">
+        <div class="nsg-dialog-section__title">目标设定</div>
+        <el-form-item label="目标章节数">
+          <el-input-number v-model="editForm.targetChapterCount" :min="1" :max="10000" />
+        </el-form-item>
+        <el-form-item label="目标字数">
+          <el-input-number v-model="editForm.targetWordCount" :min="1000" :max="10000000" :step="10000" />
+        </el-form-item>
+        <el-form-item label="风格指南 ID">
+          <el-input-number v-model="editForm.styleGuideId" :min="0" />
+        </el-form-item>
+      </div>
+
+      <div class="nsg-dialog-section">
+        <div class="nsg-dialog-section__title">项目简介</div>
+        <el-form-item>
+          <el-input v-model="editForm.description" type="textarea" :rows="3" />
+        </el-form-item>
+      </div>
+
+      <div class="nsg-dialog-section">
+        <div class="nsg-dialog-section__title">状态</div>
+        <el-form-item label="状态">
+          <el-select v-model="editForm.status" style="width: 100%">
+            <el-option
+              v-for="s in NOVEL_STATUS_OPTIONS"
+              :key="s.value"
+              :label="s.label"
+              :value="s.value"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="editForm.version !== undefined" label="乐观锁版本">
+          <el-tag>v{{ editForm.version }}</el-tag>
+          <span style="margin-left: 8px; color: var(--nsg-text-secondary); font-size: 12px">
+            每次更新自动 +1
+          </span>
+        </el-form-item>
+      </div>
     </el-form>
 
     <template #footer>

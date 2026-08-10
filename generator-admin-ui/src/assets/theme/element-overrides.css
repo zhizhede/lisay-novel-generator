@@ -1,0 +1,210 @@
+/* ============================================================
+ * Element Plus 主题覆写 · 让组件库跟我们设计语言对齐
+ * ============================================================
+ * 关键策略：仅覆写 CSS Variables，不重写组件源码
+ * ============================================================ */
+
+:root {
+  /* ---- 主品牌色 ---- */
+  --el-color-primary:                var(--nsg-color-brand-blue-500);
+  --el-color-primary-light-3:        var(--nsg-color-brand-blue-300);
+  --el-color-primary-light-5:        var(--nsg-color-brand-blue-100);
+  --el-color-primary-light-7:        var(--nsg-color-brand-blue-50);
+  --el-color-primary-light-8:        var(--nsg-color-brand-blue-50);
+  --el-color-primary-light-9:        var(--nsg-color-brand-blue-50);
+  --el-color-primary-dark-2:         var(--nsg-color-brand-blue-700);
+
+  /* ---- 语义色 ---- */
+  --el-color-success:                var(--nsg-color-success);
+  --el-color-success-light-3:        #6EE7B7;
+  --el-color-success-light-5:        #A7F3D0;
+  --el-color-success-light-7:        var(--nsg-color-success-bg);
+  --el-color-success-light-9:        var(--nsg-color-success-bg);
+
+  --el-color-warning:                var(--nsg-color-warning);
+  --el-color-warning-light-3:        #FBBF24;
+  --el-color-warning-light-5:        #FCD34D;
+  --el-color-warning-light-7:        var(--nsg-color-warning-bg);
+  --el-color-warning-light-9:        var(--nsg-color-warning-bg);
+
+  --el-color-danger:                 var(--nsg-color-danger);
+  --el-color-danger-light-3:         #F87171;
+  --el-color-danger-light-5:         #FCA5A5;
+  --el-color-danger-light-7:         var(--nsg-color-danger-bg);
+  --el-color-danger-light-9:         var(--nsg-color-danger-bg);
+
+  --el-color-info:                   var(--nsg-color-info);
+  --el-color-info-light-3:           #818CF8;
+  --el-color-info-light-5:           #A5B4FC;
+  --el-color-info-light-7:           var(--nsg-color-info-bg);
+  --el-color-info-light-9:           var(--nsg-color-info-bg);
+
+  /* ---- 背景 / 文字 / 边框 ---- */
+  --el-bg-color:                     var(--nsg-surface-base);
+  --el-bg-color-page:                var(--nsg-color-neutral-50);
+  --el-bg-color-overlay:             var(--nsg-surface-base);
+
+  --el-text-color-primary:           var(--nsg-text-primary);
+  --el-text-color-regular:           var(--nsg-text-regular);
+  --el-text-color-secondary:         var(--nsg-text-secondary);
+  --el-text-color-placeholder:       var(--nsg-text-placeholder);
+  --el-text-color-disabled:          var(--nsg-text-disabled);
+
+  --el-border-color:                 var(--nsg-border-default);
+  --el-border-color-light:           var(--nsg-border-light);
+  --el-border-color-lighter:         var(--nsg-border-light);
+  --el-border-color-extra-light:     var(--nsg-border-light);
+  --el-border-color-dark:            var(--nsg-border-strong);
+
+  /* ---- 圆角 ---- */
+  --el-border-radius-base:           var(--nsg-radius-md);
+  --el-border-radius-small:          var(--nsg-radius-sm);
+  --el-border-radius-round:          var(--nsg-radius-full);
+
+  /* ---- 阴影 ---- */
+  --el-box-shadow-light:             var(--nsg-shadow-sm);
+  --el-box-shadow:                   var(--nsg-shadow-md);
+  --el-box-shadow-dark:              var(--nsg-shadow-lg);
+
+  /* ---- 字体 ---- */
+  --el-font-family:                  var(--nsg-font-family-base);
+  --el-font-size-base:               var(--nsg-font-size-base);
+}
+
+/* ---- 全局底色微调 ---- */
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--nsg-color-neutral-50);
+  color: var(--nsg-text-primary);
+  font-family: var(--nsg-font-family-base);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+a {
+  color: var(--nsg-color-brand-blue-500);
+  text-decoration: none;
+  transition: color var(--nsg-duration-fast) var(--nsg-easing-standard);
+}
+
+a:hover {
+  color: var(--nsg-color-brand-blue-700);
+}
+
+/* ---- 滚动条美化（Webkit） ---- */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--nsg-color-neutral-50);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--nsg-color-neutral-300);
+  border-radius: var(--nsg-radius-full);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--nsg-color-brand-violet-500);
+}
+
+/* ---- 工具类 ---- */
+.nsg-text-gradient {
+  background: var(--nsg-gradient-brand);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+}
+
+.nsg-bg-gradient {
+  background: var(--nsg-gradient-brand);
+}
+
+.nsg-bg-gradient-soft {
+  background: var(--nsg-gradient-brand-soft);
+}
+
+.nsg-shadow-brand {
+  box-shadow: var(--nsg-shadow-brand);
+}
+
+/* ============================================================
+ * 全局弹窗兜底层：把所有 Element Plus 弹窗/遮罩/浮层组件强制抬到最顶层
+ * ------------------------------------------------------------
+ * 背景：Element Plus 弹窗组件默认 z-index 从 2000 起步（递增），但是
+ *   1. el-dialog 默认 append-to-body=false，dialog 渲染在组件树内，
+ *      受父级 stacking context（如 sticky/z-index/transform）限制；
+ *   2. 全局类名覆盖范围不全（之前只盖了 el-overlay / el-message-box），
+ *      el-dialog 主体、el-message、el-notification、el-drawer、loading
+ *      遮罩、el-popper 系列（tooltip/popover/select/dropdown）会漏；
+ *   3. inline style 的 z-index 也能被 !important 覆盖。
+ * 策略：把所有可能影响弹窗层级的类名一次性提到 99999，配 z-utility 组件
+ *      体系预留至 1e6+；同步给 popper/drawer/loading 等无遮罩浮层兜底。
+ * ============================================================ */
+.el-overlay,
+.el-overlay-dialog,
+.el-modal-dialog,
+.el-dialog,
+.el-dialog__wrapper,
+.el-message-box,
+.el-message-box__wrapper,
+.el-message,
+.el-message__wrapper,
+.el-notification,
+.el-notification__wrapper,
+.el-notification-fade,
+.el-drawer,
+.el-drawer__wrapper,
+.el-drawer__open,
+.el-loading-mask,
+.el-loading-spinner,
+.el-loading-mask.el-mask,
+.el-popper,
+.el-popper.is-light,
+.el-tooltip__popper,
+.el-tooltip__wrapper,
+.el-popover,
+.el-popper.el-popover,
+.el-select-dropdown,
+.el-select__popper,
+.el-dropdown-menu,
+.el-dropdown__popper,
+.el-autocomplete-suggestion,
+.el-autocomplete__popper,
+.el-cascader-dropdown,
+.el-cascader__dropdown,
+.el-cascader-panel,
+.el-color-picker__panel,
+.el-color-dropdown,
+.el-date-picker,
+.el-date-editor.el-input__wrapper,
+.el-time-picker,
+.el-time-select,
+.el-tree-select-dropdown,
+.el-tree-select__popper,
+.el-image-viewer,
+.el-image-viewer__wrapper,
+.el-image-viewer__canvas,
+.el-slider__button-wrapper,
+.el-segmented,
+.el-table-filter,
+.el-table-filter__content,
+.el-table-filter__bottom,
+.el-table-filter__list {
+  z-index: 99999 !important;
+}
+
+/* ---- 兜底：极少数组件用了 99999 还不够时（如多弹窗嵌套），给 .el-overlay
+ *      一个二次抬升的机会，覆盖 Element Plus 内部 useZIndex 自增序列 ---- */
+.el-overlay {
+  z-index: 100000 !important;
+}

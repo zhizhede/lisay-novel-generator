@@ -122,73 +122,87 @@ async function handleSubmit() {
 <template>
   <el-dialog
     v-model="visible"
+    class="nsg-dialog"
     :title="isEdit ? `编辑用户 #${editing?.id}` : '新建用户'"
     width="560px"
     :close-on-click-modal="false"
+    append-to-body
   >
     <el-form ref="formRef" :model="form" :rules="rules" label-width="100px">
-      <el-form-item label="端类型" prop="userType">
-        <el-radio-group v-model="form.userType" :disabled="userTypeLocked">
-          <el-radio value="ADMIN">管理员端</el-radio>
-          <el-radio value="CLIENT">客户端</el-radio>
-        </el-radio-group>
-      </el-form-item>
+      <!-- 分区：基础信息 -->
+      <div class="nsg-dialog-section">
+        <div class="nsg-dialog-section__title">基础信息</div>
+        <el-form-item label="端类型" prop="userType">
+          <el-radio-group v-model="form.userType" :disabled="userTypeLocked">
+            <el-radio value="ADMIN">管理员端</el-radio>
+            <el-radio value="CLIENT">客户端</el-radio>
+          </el-radio-group>
+        </el-form-item>
 
-      <el-form-item label="用户名" prop="username">
-        <el-input
-          v-model="form.username"
-          :disabled="isEdit"
-          placeholder="3-50 字符"
-        />
-      </el-form-item>
-
-      <el-form-item label="密码" prop="password">
-        <el-input
-          v-model="form.password"
-          type="password"
-          show-password
-          :placeholder="isEdit ? '留空表示不修改' : '至少 6 位'"
-        />
-      </el-form-item>
-
-      <el-form-item label="昵称" prop="nickname">
-        <el-input v-model="form.nickname" />
-      </el-form-item>
-
-      <el-form-item label="邮箱" prop="email">
-        <el-input v-model="form.email" />
-      </el-form-item>
-
-      <el-form-item label="手机">
-        <el-input v-model="form.phone" />
-      </el-form-item>
-
-      <el-form-item label="状态">
-        <el-switch
-          v-model="form.status"
-          :active-value="1"
-          :inactive-value="0"
-        />
-      </el-form-item>
-
-      <el-form-item label="分配角色">
-        <el-select
-          v-model="form.roleIds"
-          multiple
-          collapse-tags
-          collapse-tags-tooltip
-          :loading="loadingRoles"
-          placeholder="选择角色（可多选）"
-          style="width: 100%"
-        >
-          <el-option
-            v-for="r in roleOptions"
-            :key="r.id"
-            :label="`${r.name} (${r.code})`"
-            :value="r.id"
+        <el-form-item label="用户名" prop="username">
+          <el-input
+            v-model="form.username"
+            :disabled="isEdit"
+            placeholder="3-50 字符"
           />
-        </el-select>
-      </el-form-item>
+        </el-form-item>
+
+        <el-form-item label="密码" prop="password">
+          <el-input
+            v-model="form.password"
+            type="password"
+            show-password
+            :placeholder="isEdit ? '留空表示不修改' : '至少 6 位'"
+          />
+        </el-form-item>
+
+        <el-form-item label="昵称" prop="nickname">
+          <el-input v-model="form.nickname" />
+        </el-form-item>
+      </div>
+
+      <!-- 分区：联系方式 -->
+      <div class="nsg-dialog-section">
+        <div class="nsg-dialog-section__title">联系方式</div>
+        <el-form-item label="邮箱" prop="email">
+          <el-input v-model="form.email" />
+        </el-form-item>
+
+        <el-form-item label="手机">
+          <el-input v-model="form.phone" />
+        </el-form-item>
+      </div>
+
+      <!-- 分区：权限与状态 -->
+      <div class="nsg-dialog-section">
+        <div class="nsg-dialog-section__title">权限与状态</div>
+        <el-form-item label="状态">
+          <el-switch
+            v-model="form.status"
+            :active-value="1"
+            :inactive-value="0"
+          />
+        </el-form-item>
+
+        <el-form-item label="分配角色">
+          <el-select
+            v-model="form.roleIds"
+            multiple
+            collapse-tags
+            collapse-tags-tooltip
+            :loading="loadingRoles"
+            placeholder="选择角色（可多选）"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="r in roleOptions"
+              :key="r.id"
+              :label="`${r.name} (${r.code})`"
+              :value="r.id"
+            />
+          </el-select>
+        </el-form-item>
+      </div>
     </el-form>
 
     <template #footer>

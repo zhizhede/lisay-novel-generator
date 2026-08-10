@@ -240,6 +240,7 @@ onMounted(loadData)
       :title="editingRole ? `编辑角色 #${editingRole.id}` : '新建角色'"
       width="520px"
       :close-on-click-modal="false"
+      append-to-body
     >
       <el-form :model="form" :rules="rules" label-width="100px">
         <el-form-item label="端类型" prop="userType">
@@ -278,9 +279,11 @@ onMounted(loadData)
     <!-- 权限分配对话框 -->
     <el-dialog
       v-model="permDialogVisible"
+      class="nsg-dialog"
       :title="`分配权限 - ${permDialogRole?.name || ''}`"
       width="640px"
       :close-on-click-modal="false"
+      append-to-body
     >
       <div v-loading="loadingPerms" class="perm-grid">
         <el-checkbox-group v-model="permDialogChecked">

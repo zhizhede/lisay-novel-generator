@@ -21,6 +21,48 @@ import {
 } from '@element-plus/icons-vue'
 import { ElMessageBox, ElMessage } from 'element-plus'
 import { hasPermission, getCachedPermissions, getCachedMe, type AdminMeVO } from '@/api/auth'
+import NsgFlowStepper, { type FlowStep } from './NsgFlowStepper.vue'
+
+// 5 库创作链（NSG 设计系统核心 UX）
+const flowSteps = computed<FlowStep[]>(() => {
+  const path = route.path
+  const isFiveLib = path.startsWith('/admin/novel/')
+
+  // 根据当前路由判定当前步骤（粗略，后续接真实项目进度）
+  const steps: FlowStep[] = [
+    { key: 'project',     label: '立项', icon: Reading,    status: 'done',    href: '/admin/novel/projects' },
+    { key: 'worldview',   label: '设定', icon: Compass,    status: isFiveLib ? 'done' : 'pending', href: '/admin/novel/worldbuilding' },
+    { key: 'character',   label: '人物', icon: UserFilled, status: 'done',    href: '/admin/novel/characters' },
+    { key: 'outline',     label: '剧情', icon: List,       status: 'pending', href: '/admin/novel/outlines' },
+    { key: 'chapter-outline', label: '场景', icon: Tickets, status: 'pending', href: '/admin/novel/chapter-outlines' },
+    { key: 'chapter',     label: '章节', icon: Document,   status: 'pending', href: '/admin/novel/chapters' },
+    { key: 'material',    label: '扩展', icon: Coin,       status: 'pending', href: '/admin/novel/material' },
+  ]
+
+  // 简单高亮匹配
+  const matchMap: Record<string, string> = {
+    '/admin/novel/projects': 'project',
+    '/admin/novel/worldbuilding': 'worldview',
+    '/admin/novel/characters': 'character',
+    '/admin/novel/outlines': 'outline',
+    '/admin/novel/chapter-outlines': 'chapter-outline',
+    '/admin/novel/chapters': 'chapter',
+    '/admin/novel/material': 'material',
+  }
+  const currentKey = matchMap[path]
+  if (currentKey) {
+    let foundCurrent = false
+    for (const s of steps) {
+      if (foundCurrent) {
+        s.status = 'pending'
+      } else if (s.key === currentKey) {
+        s.status = 'current'
+        foundCurrent = true
+      }
+    }
+  }
+  return steps
+})
 
 const router = useRouter()
 const route = useRoute()
@@ -200,6 +242,11 @@ function handleLogout() {
         </div>
       </el-header>
       <el-main class="main">
+        <NsgFlowStepper
+          v-if="route.path.startsWith('/admin/novel/')"
+          :steps="flowSteps"
+          :current="flowSteps.findIndex((s) => s.status === 'current')"
+        />
         <slot />
       </el-main>
     </el-container>

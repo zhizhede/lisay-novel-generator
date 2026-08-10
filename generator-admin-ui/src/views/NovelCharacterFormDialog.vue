@@ -1,10 +1,12 @@
 <template>
   <el-dialog
     :model-value="visible"
+    class="nsg-dialog"
     @update:model-value="onClose"
     title="角色卡编辑器（P4 4 层结构）"
-    width="900px"
+    width="880px"
     :close-on-click-modal="false"
+    append-to-body
   >
     <el-tabs v-model="activeTab" type="border-card">
       <!-- 元数据 -->
