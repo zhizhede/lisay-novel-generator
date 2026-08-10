@@ -20,6 +20,7 @@
       @add="openCreate"
       @edit="openEdit"
       @delete="onDelete"
+      @generate="onGenerate"
     />
 
     <MyEntityEditDialog
@@ -38,6 +39,14 @@
       title="章节详情"
       :row="detailRow"
     />
+
+    <TemplateGenerateDialog
+      v-if="genVisible"
+      v-model="genVisible"
+      kind="chapter"
+      :target-id="genTargetId"
+      @success="onGenerateSuccess"
+    />
   </div>
 </template>
 
@@ -47,6 +56,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import MyEntityList from '@/components/MyEntityList.vue'
 import MyEntityEditDialog, { type FieldSchema } from '@/components/MyEntityEditDialog.vue'
 import MyEntityDetailDialog from '@/components/MyEntityDetailDialog.vue'
+import TemplateGenerateDialog from '@/components/TemplateGenerateDialog.vue'
 import {
   listMyChapters,
   createMyChapter,
@@ -63,6 +73,9 @@ const dialogInitial = ref<Record<string, any>>({})
 
 const detailVisible = ref(false)
 const detailRow = ref<Record<string, any> | null>(null)
+
+const genVisible = ref(false)
+const genTargetId = ref<number | null>(null)
 
 const STATUS_OPTIONS = [
   { value: '0', label: '0 草稿' },
@@ -86,6 +99,16 @@ const dialogTitle = computed(() =>
 
 function onView(row: any) {
   ElMessage.info(`查看章节「${row.title}」（正文渲染待 P4 补）`)
+}
+
+function onGenerate(row: any) {
+  genTargetId.value = row.id
+  genVisible.value = true
+}
+
+function onGenerateSuccess(payload: { content: string }) {
+  ElMessage.success(`章节正文生成成功（${payload.content.length} 字符）`)
+  listRef.value?.reload?.()
 }
 
 function openCreate() {

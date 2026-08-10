@@ -10,5 +10,8 @@ import request from './request'
 /** 列出所有 Skill code + name（列表页用） */
 export const listClientSkillCodes = () => request.get('/client/ai/skill/codes')
 
+/** TemplateGenerateDialog 兼容别名（保持外部 import 命名一致） */
+export const listSkillCodes = listClientSkillCodes
+
 /** 查看单个 Skill 完整详情（含 systemPrompt 正文） */
 export const getClientSkillDetail = (code: string) => request.get(`/client/ai/skill/${code}`)

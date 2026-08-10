@@ -48,6 +48,9 @@ const ALL_MENUS: MenuItem[] = [
   { path: '/ai-chat-lab', title: 'AI 对话实验室', icon: ChatDotRound, group: '基础' },
   { path: '/my-ai-config', title: '我的 AI 配置', icon: Tools, group: '基础' },
 
+  // P4 一键 AI 生成（不依赖现有数据，空数据用户也能用）
+  { path: '/generate', title: '一键 AI 生成', icon: MagicStick, group: 'AI 生成' },
+
   // 5 库
   { path: '/my/projects', title: '项目库', icon: Reading,   permission: 'novel:my-project:list',          group: '5 库' },
   { path: '/my/characters', title: '角色档案', icon: UserFilled, permission: 'novel:my-character:list',        group: '5 库' },
@@ -156,6 +159,11 @@ function onLogout() {
     router.replace('/auth')
   })
 }
+
+// 快捷 AI 生成：跳到对应列表页，用户再选条目点行级"AI 生成"按钮
+function onQuickGenerate(path: string) {
+  router.push(path)
+}
 </script>
 
 <template>
@@ -202,6 +210,28 @@ function onLogout() {
       <el-header class="header">
         <span class="page-title">{{ $route.meta.title || 'Novel Generator' }}</span>
         <div class="header-right">
+          <el-dropdown trigger="click" @command="onQuickGenerate" class="quick-gen">
+            <el-button :icon="MagicStick" type="primary" plain size="small">
+              一键 AI 生成
+              <el-icon class="caret"><ArrowDown /></el-icon>
+            </el-button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="/my/outlines">
+                  <el-icon><List /></el-icon>AI 生成大纲
+                </el-dropdown-item>
+                <el-dropdown-item command="/my/chapter-outlines">
+                  <el-icon><Tickets /></el-icon>AI 生成细纲
+                </el-dropdown-item>
+                <el-dropdown-item command="/my/chapters">
+                  <el-icon><Document /></el-icon>AI 生成章节正文
+                </el-dropdown-item>
+                <el-dropdown-item command="/my/materials">
+                  <el-icon><Coin /></el-icon>AI 生成素材
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
           <el-tag v-if="storePerms.length" type="success" size="small">
             {{ storePerms.length }} 权限
           </el-tag>
@@ -241,5 +271,6 @@ function onLogout() {
 .avatar { background: #409eff; color: #fff; font-weight: 600; }
 .user-name { font-size: 14px; color: #303133; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .caret { color: #909399; }
+.quick-gen :deep(.el-button) { font-weight: 500; }
 .main { padding: 20px; background-color: #f5f7fa; }
 </style>

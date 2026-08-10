@@ -20,6 +20,7 @@
       @add="openCreate"
       @edit="openEdit"
       @delete="onDelete"
+      @generate="onGenerate"
     />
 
     <MyEntityEditDialog
@@ -32,6 +33,14 @@
       :width="'720px'"
       @submit="onSubmit"
     />
+
+    <TemplateGenerateDialog
+      v-if="genVisible"
+      v-model="genVisible"
+      kind="outline"
+      :target-id="genTargetId"
+      @success="onGenerateSuccess"
+    />
   </div>
 </template>
 
@@ -40,6 +49,7 @@ import { computed, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import MyEntityList from '@/components/MyEntityList.vue'
 import MyEntityEditDialog, { type FieldSchema } from '@/components/MyEntityEditDialog.vue'
+import TemplateGenerateDialog from '@/components/TemplateGenerateDialog.vue'
 import {
   listMyOutlines,
   createMyOutline,
@@ -57,6 +67,9 @@ const dialogInitial = ref<Record<string, any>>({})
 // 详情弹窗（B-2 修复）
 const detailVisible = ref(false)
 const detailRow = ref<Record<string, any> | null>(null)
+
+const genVisible = ref(false)
+const genTargetId = ref<number | null>(null)
 
 const STRUCTURE_TYPES = [
   { value: 'THREE_ACT', label: '三幕结构' },
@@ -85,6 +98,16 @@ const dialogTitle = computed(() =>
 function onView(row: any) {
   detailRow.value = { ...row }
   detailVisible.value = true
+}
+
+function onGenerate(row: any) {
+  genTargetId.value = row.id
+  genVisible.value = true
+}
+
+function onGenerateSuccess(payload: { content: string }) {
+  ElMessage.success(`大纲生成成功（${payload.content.length} 字符）`)
+  listRef.value?.reload?.()
 }
 
 function openCreate() {
