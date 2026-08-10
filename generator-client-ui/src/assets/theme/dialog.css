@@ -1,0 +1,251 @@
+/* ============================================================
+ * NSG Dialog · 弹窗全局样式 (client-ui 副本)
+ * ============================================================
+ * 与 admin-ui 共用同一套规范；本文件为 client-ui 副本，避免跨包引用。
+ * 修改时请同步两个文件。
+ * ============================================================ */
+
+/* ---- 默认主题 ---- */
+.nsg-dialog .el-dialog {
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, .04),
+    0 4px 12px rgba(37, 99, 235, .08),
+    0 12px 32px rgba(139, 92, 246, .12);
+  background: var(--nsg-surface-base, #FFFFFF);
+}
+
+.nsg-dialog .el-dialog__header {
+  padding: 18px 24px 14px;
+  margin: 0;
+  border-bottom: 1px solid var(--nsg-border-light, #F4F6F9);
+  background: linear-gradient(
+    180deg,
+    var(--nsg-color-brand-violet-50, #F5F1FF) 0%,
+    var(--nsg-surface-base, #FFFFFF) 100%
+  );
+}
+
+.nsg-dialog .el-dialog__title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--nsg-text-primary, #1E293B);
+  letter-spacing: -0.01em;
+}
+
+.nsg-dialog .el-dialog__headerbtn {
+  top: 18px;
+  right: 18px;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  transition: background-color .15s ease;
+}
+.nsg-dialog .el-dialog__headerbtn:hover {
+  background: var(--nsg-color-brand-violet-50, #F5F1FF);
+}
+.nsg-dialog .el-dialog__headerbtn .el-dialog__close {
+  font-size: 16px;
+  color: var(--nsg-text-secondary, #647386);
+}
+
+.nsg-dialog .el-dialog__body {
+  padding: 20px 24px;
+  max-height: calc(100vh - 200px);
+  overflow-y: auto;
+  background: var(--nsg-surface-base, #FFFFFF);
+  color: var(--nsg-text-regular, #334155);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.nsg-dialog .el-dialog__footer {
+  padding: 14px 24px 18px;
+  border-top: 1px solid var(--nsg-border-light, #F4F6F9);
+  background: var(--nsg-surface-raised, #FAFBFC);
+  text-align: right;
+}
+.nsg-dialog .el-dialog__footer .el-button + .el-button {
+  margin-left: 8px;
+}
+
+/* ---- NSG 分区标题（小节） ---- */
+.nsg-dialog-section {
+  margin-bottom: 16px;
+}
+.nsg-dialog-section:last-child {
+  margin-bottom: 0;
+}
+
+.nsg-dialog-section__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--nsg-color-brand-violet-700, #6D28D9);
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  margin: 0 0 10px;
+}
+.nsg-dialog-section__title::before {
+  content: '';
+  display: inline-block;
+  width: 3px;
+  height: 14px;
+  background: linear-gradient(
+    180deg,
+    var(--nsg-color-brand-blue-500, #2563EB) 0%,
+    var(--nsg-color-brand-violet-500, #8B5CF6) 50%,
+    var(--nsg-color-brand-red-500, #EC4899) 100%
+  );
+  border-radius: 2px;
+}
+
+.nsg-dialog-section__hint {
+  font-size: 12px;
+  color: var(--nsg-text-secondary, #647386);
+  margin: -4px 0 10px;
+  line-height: 1.5;
+}
+
+/* ---- 双列 / 三列网格 ---- */
+.nsg-dialog-grid {
+  display: grid;
+  gap: 12px 16px;
+  grid-template-columns: 1fr 1fr;
+}
+.nsg-dialog-grid--3 {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+.nsg-dialog-grid--single {
+  grid-template-columns: 1fr;
+}
+.nsg-dialog-grid > .nsg-dialog-grid__full {
+  grid-column: 1 / -1;
+}
+@media (max-width: 720px) {
+  .nsg-dialog-grid,
+  .nsg-dialog-grid--3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---- NSG 输出卡片 ---- */
+.nsg-output {
+  background: var(--nsg-surface-raised, #FAFBFC);
+  border: 1px solid var(--nsg-border-light, #F4F6F9);
+  border-radius: 8px;
+  padding: 14px 16px;
+  font-family: 'JetBrains Mono', 'SF Mono', 'Consolas', 'Monaco', monospace;
+  font-size: 13px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--nsg-text-primary, #1E293B);
+  max-height: 360px;
+  overflow-y: auto;
+  transition: border-color .15s ease;
+}
+.nsg-output:hover {
+  border-color: var(--nsg-color-brand-violet-100, #EDE4FE);
+}
+.nsg-output--scroll-tall {
+  max-height: 480px;
+}
+
+/* ---- 表单对齐增强 ---- */
+.nsg-dialog .el-form-item {
+  margin-bottom: 16px;
+}
+.nsg-dialog .el-form-item__label {
+  font-weight: 500;
+  color: var(--nsg-text-primary, #1E293B);
+  padding-right: 12px;
+}
+.nsg-dialog .el-form-item.is-required > .el-form-item__label::before {
+  color: var(--nsg-color-brand-red-500, #EC4899);
+  margin-right: 4px;
+}
+
+/* ---- 沉浸主题适配 ---- */
+[data-theme="immersive"] .nsg-dialog .el-dialog {
+  background: #0A3D3D;
+  color: #F0FDFA;
+  box-shadow:
+    0 0 0 1px rgba(20, 184, 166, .25),
+    0 8px 32px rgba(20, 184, 166, .15),
+    0 16px 48px rgba(167, 139, 250, .18);
+}
+[data-theme="immersive"] .nsg-dialog .el-dialog__header {
+  border-bottom-color: rgba(20, 184, 166, .25);
+  background: linear-gradient(180deg, #0f4949 0%, #0A3D3D 100%);
+}
+[data-theme="immersive"] .nsg-dialog .el-dialog__title {
+  color: #F0FDFA;
+}
+[data-theme="immersive"] .nsg-dialog .el-dialog__headerbtn:hover {
+  background: rgba(20, 184, 166, .15);
+}
+[data-theme="immersive"] .nsg-dialog .el-dialog__headerbtn .el-dialog__close {
+  color: rgba(240, 253, 250, .7);
+}
+[data-theme="immersive"] .nsg-dialog .el-dialog__body {
+  background: #0A3D3D;
+  color: #F0FDFA;
+}
+[data-theme="immersive"] .nsg-dialog .el-dialog__footer {
+  border-top-color: rgba(20, 184, 166, .25);
+  background: #0f4949;
+}
+[data-theme="immersive"] .nsg-dialog .el-form-item__label {
+  color: #CCFBF1;
+}
+[data-theme="immersive"] .nsg-output {
+  background: #0f4949;
+  border-color: rgba(20, 184, 166, .25);
+  color: #F0FDFA;
+}
+[data-theme="immersive"] .nsg-dialog-section__title {
+  color: #5EEAD4;
+}
+
+/* ---- Bauhaus 主题适配 ---- */
+[data-theme="bauhaus"] .nsg-dialog .el-dialog {
+  border-radius: 0;
+  border: 2px solid #0019FF;
+  box-shadow: 6px 6px 0 #FFE600;
+  background: #FFFFFF;
+}
+[data-theme="bauhaus"] .nsg-dialog .el-dialog__header {
+  border-bottom: 2px solid #0019FF;
+  background: #FFFFFF;
+}
+[data-theme="bauhaus"] .nsg-dialog .el-dialog__title {
+  color: #0019FF;
+  font-weight: 800;
+  letter-spacing: 0;
+}
+[data-theme="bauhaus"] .nsg-dialog .el-dialog__headerbtn .el-dialog__close {
+  color: #0019FF;
+}
+[data-theme="bauhaus"] .nsg-dialog .el-dialog__body {
+  background: #FFFFFF;
+}
+[data-theme="bauhaus"] .nsg-dialog .el-dialog__footer {
+  border-top: 2px solid #0019FF;
+  background: #FFFFFF;
+}
+[data-theme="bauhaus"] .nsg-dialog-section__title {
+  color: #0019FF;
+  letter-spacing: 0;
+}
+[data-theme="bauhaus"] .nsg-dialog-section__title::before {
+  background: #FF0000;
+}
+[data-theme="bauhaus"] .nsg-output {
+  border: 2px solid #0019FF;
+  border-radius: 0;
+  background: #FFFFFF;
+}
