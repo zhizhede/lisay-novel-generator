@@ -293,4 +293,111 @@ public class DefaultChapterOutlineService extends AbstractParseStageService
                 || lower.contains("connection");
     }
 
+    /**
+     * 以章节为单位重试章纲生成（异步）。
+     *
+     * <h2>触发条件</h2>
+     * <ul>
+     *   <li>章节 {@code outline_status=3}（失败），或 =0（待处理）的章节</li>
+     *   <li>{@code outline_status=2}（成功）的章节一律跳过</li>
+     *   <li>{@code chapter.jobId} 必须等于传入的 jobId，否则视为跨任务非法操作直接返回</li>
+     * </ul>
+     *
+     * <h2>异步设计</h2>
+     * <p>{@code @Async(novelParseExecutor)} 由 Controller 跨 bean 调用触发，
+     * HTTP 响应立即返回（{@code 202 Accepted}），实际 LLM 调用在线程池执行。</p>
+     *
+     * <h2>事件推送</h2>
+     * <p>通过 {@code ParseEventPublisher.publishChapterRetry} 推送：
+     * <ul>
+     *   <li>STARTED — 状态已重置、即将调 LLM</li>
+     *   <li>SUCCESS — 章纲生成成功（status=2）</li>
+     *   <li>FAILED — 章纲生成仍失败（status=3 + outline_error 已写入）</li>
+     * </ul>
+     *
+     * <h2>并发安全</h2>
+     * <p>若同时有两个重试请求指向同一章节，后到的 UPDATE 会被 MyBatis-Plus {@code @Version}
+     * 乐观锁拦截（{@code MP_OPTLOCK_VERSION_ORIGINAL not found}），
+     * 异常被本方法捕获后写入 outline_error，不阻塞前端。</p>
+     *
+     * @param jobId 解析任务 id
+     * @param chapterId 章节 id
+     */
+    @Override
+    @Async("novelParseExecutor")
+    public void retryChapterOutline(long jobId, long chapterId) {
+        log.info("[Outline/Retry] jobId={} chapterId={} 开始单章重试", jobId, chapterId);
+
+        try {
+            // ① 校验 + 加载章节
+            NovelParseChapterDO chapter = chapterMapper.selectById(chapterId);
+            if (chapter == null || !Objects.equals(chapter.getJobId(), jobId)) {
+                log.warn("[Outline/Retry] chapterId={} 不存在或不属于 jobId={}，跳过", chapterId, jobId);
+                eventPublisher.publishChapterRetry(jobId, chapterId, null, "REJECTED", "章节不存在或不属于该任务");
+                return;
+            }
+            Short status = chapter.getOutlineStatus();
+            if (status != null && status == 2) {
+                log.warn("[Outline/Retry] chapterId={} 已成功 (status=2)，不重试", chapterId);
+                eventPublisher.publishChapterRetry(jobId, chapterId, chapter.getChapterIndex(), "REJECTED", "章节已成功，无需重试");
+                return;
+            }
+
+            NovelParseJobDO job = jobMapper.selectById(jobId);
+            if (job == null) {
+                log.warn("[Outline/Retry] jobId={} 不存在，跳过", jobId);
+                eventPublisher.publishChapterRetry(jobId, chapterId, null, "REJECTED", "任务不存在");
+                return;
+            }
+
+            // ② 重置状态：status=3 → 0，error 清空（status=0 直接跳过 reset）
+            if (status != null && status == 3) {
+                chapter.setOutlineStatus((short) 0);
+                chapter.setOutlineError(null);
+                int resetRows = chapterMapper.updateById(chapter);
+                if (resetRows == 0) {
+                    log.warn("[Outline/Retry] chapterId={} 重置状态失败（乐观锁冲突），跳过", chapter.getId());
+                    eventPublisher.publishChapterRetry(jobId, chapter.getId(), chapter.getChapterIndex(), "FAILED", "重置失败，乐观锁冲突");
+                    return;
+                }
+            }
+
+            // ③ SSE 推送 retry started
+            eventPublisher.publishChapterRetry(
+                    jobId, chapter.getId(), chapter.getChapterIndex(), "STARTED", null);
+
+            // ④ 构造 RAG 上下文 + 调 LLM（与 doExecute 复用 generateOutlineWithRetry）
+            ChapterOutlineContext ctx = ragContextBuilder.build(chapter);
+            String outline = generateOutlineWithRetry(ctx, jobId, chapter.getId(), initialBackoffMs);
+
+            // ⑤ 写 material + 标记成功 / 失败
+            if (outline != null && !outline.isBlank()) {
+                Long materialId = writeOutlineMaterial(job, chapter, outline);
+                markChapterSuccess(chapter.getId(), materialId, outline);
+                eventPublisher.publishChapterRetry(
+                        jobId, chapter.getId(), chapter.getChapterIndex(), "SUCCESS", null);
+                log.info("[Outline/Retry] jobId={} chapterId={} 重试成功 (materialId={})",
+                        jobId, chapter.getId(), materialId);
+            } else {
+                String err = "LLM 返回空内容";
+                markChapterFailed(chapter, "EMPTY_RESPONSE", err);
+                eventPublisher.publishChapterRetry(
+                        jobId, chapter.getId(), chapter.getChapterIndex(), "FAILED", err);
+                log.warn("[Outline/Retry] jobId={} chapterId={} 重试仍失败：{}", jobId, chapter.getId(), err);
+            }
+        } catch (Exception e) {
+            log.error("[Outline/Retry] jobId={} chapterId={} 重试异常：{}",
+                    jobId, chapterId, e.getMessage(), e);
+            // 异常兜底：写 status=3 + outline_error，推 SSE FAILED
+            try {
+                NovelParseChapterDO ch = chapterMapper.selectById(chapterId);
+                if (ch != null && Objects.equals(ch.getJobId(), jobId)) {
+                    markChapterFailed(ch, "OUTLINE_RETRY_FAILED", e.getMessage());
+                }
+            } catch (Exception inner) {
+                log.error("[Outline/Retry] 写失败状态异常", inner);
+            }
+            eventPublisher.publishChapterRetry(jobId, chapterId, null, "FAILED", e.getMessage());
+        }
+    }
 }

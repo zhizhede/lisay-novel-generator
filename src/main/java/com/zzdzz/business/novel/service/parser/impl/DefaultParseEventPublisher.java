@@ -103,6 +103,16 @@ public class DefaultParseEventPublisher implements ParseEventPublisher {
         sequenceManager.clear(jobId);
     }
 
+    @Override
+    public void publishChapterRetry(long jobId, long chapterId, Integer chapterIndex, String status, String message) {
+        Map<String, Object> p = new LinkedHashMap<>();
+        p.put("chapterId", chapterId);
+        p.put("chapterIndex", chapterIndex == null ? -1 : chapterIndex);
+        p.put("status", status == null ? "" : status);
+        p.put("message", message == null ? "" : message);
+        publishEvent(jobId, ParseEventTypeAdapter.CHAPTER_RETRY, ParseStage.CHAPTER_OUTLINE, chapterId, p);
+    }
+
     /**
      * 核心发布方法：写 DB + 推 SSE。
      */
@@ -166,6 +176,7 @@ public class DefaultParseEventPublisher implements ParseEventPublisher {
         STAGE_START,
         STAGE_PROGRESS,
         CHAPTER_DONE,
+        CHAPTER_RETRY,
         REVIEW_WAIT,
         REVIEW_ACTION,
         ERROR,

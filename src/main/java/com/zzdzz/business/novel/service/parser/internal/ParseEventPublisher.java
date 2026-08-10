@@ -56,4 +56,26 @@ public interface ParseEventPublisher {
      * 发布全部完成事件。
      */
     void publishDone(long jobId, JsonNode statsPayload);
+
+    /**
+     * 发布"以章节为单位重试"事件（前端重试按钮触发）。
+     *
+     * <p>事件类型 {@code chapter_retry}，前端用于实时刷新对应章节的状态行（无需轮询）。</p>
+     *
+     * <p>payload JSON 字段：
+     * <ul>
+     *   <li>{@code jobId} — 解析任务 id</li>
+     *   <li>{@code chapterId} — 章节 id</li>
+     *   <li>{@code chapterIndex} — 章节序号（章节不存在时为 null）</li>
+     *   <li>{@code status} — STARTED / SUCCESS / FAILED / REJECTED</li>
+     *   <li>{@code message} — 错误或说明文案（成功 / 启动时为 null）</li>
+     * </ul>
+     *
+     * @param jobId 解析任务 id
+     * @param chapterId 章节 id
+     * @param chapterIndex 章节序号（章节已被删除 / 不存在时可为 {@code null}）
+     * @param status STARTED / SUCCESS / FAILED / REJECTED
+     * @param message 附加说明（错误或备注），可空
+     */
+    void publishChapterRetry(long jobId, long chapterId, Integer chapterIndex, String status, String message);
 }

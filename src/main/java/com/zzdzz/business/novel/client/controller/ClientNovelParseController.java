@@ -2,6 +2,7 @@ package com.zzdzz.business.novel.client.controller;
 
 import com.zzdzz.business.novel.api.dto.ParseJobDetailDTO;
 import com.zzdzz.business.novel.api.form.ParseStartForm;
+import com.zzdzz.business.novel.service.parser.ChapterOutlineService;
 import com.zzdzz.business.novel.service.parser.ChapterReviewService;
 import com.zzdzz.business.novel.service.parser.NovelParseJobService;
 import com.zzdzz.business.novel.service.parser.internal.ChapterInstruction;
@@ -52,6 +53,7 @@ public class ClientNovelParseController {
 
     private final NovelParseJobService jobService;
     private final ChapterReviewService reviewService;
+    private final ChapterOutlineService outlineService;
     private final ParseSseRegistry sseRegistry;
     private final ParseSseReplayService replayService;
 
@@ -165,6 +167,27 @@ public class ClientNovelParseController {
     @RequiresPermission("novel:parser:delete")
     public Result<Void> delete(@PathVariable Long jobId) {
         jobService.deleteJob(jobId);
+        return Result.success();
+    }
+
+    // ───── 以章节为单位重试章纲生成（异步） ─────
+    //
+    //   POST /api/client/parser/{jobId}/chapters/{chapterId}/retry-outline
+    //   权限码: novel:parser:retry-outline
+    //   适用状态: 仅 outline_status=3（失败）可触发；=2（已成功）一律返回 200 + REJECTED
+    //   适用阶段: 任务 stage ∈ {CHAPTER_OUTLINE, COMPLETED}（已完成任务也允许事后补救）
+    //   响应: 立即返回 200，LLM 调用在线程池异步执行，通过 SSE chapter_retry 事件回推
+
+    @PostMapping("/{jobId}/chapters/{chapterId}/retry-outline")
+    @RequiresPermission("novel:parser:retry-outline")
+    public Result<Void> retryOutline(
+            @PathVariable Long jobId,
+            @PathVariable Long chapterId
+    ) {
+        // 前置权限校验：确认当前用户能访问该 job（getJobDetail 内部做了项目隔离）
+        jobService.getJobDetail(jobId);
+        // 跨 bean 调用 → @Async 生效（不同线程池）
+        outlineService.retryChapterOutline(jobId, chapterId);
         return Result.success();
     }
 }
