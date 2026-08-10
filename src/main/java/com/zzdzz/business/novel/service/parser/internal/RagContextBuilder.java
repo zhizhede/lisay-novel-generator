@@ -63,9 +63,11 @@ public class RagContextBuilder {
         int charCount = content == null ? 0 : content.length();
 
         if (charCount <= SHORT_THRESHOLD) {
-            // 短篇：全文
+            // 短篇：全文已通过 DefaultChapterOutlineService.invokeSkillOnce() 的
+            // userInput(chapterContent) 传入 SkillRequest，无需再塞到 headLines 变量
+            // （headLines 走 TemplateRenderer 校验 MAX_VAR_VALUE_CHARS=2000）。
             return new ChapterOutlineContext(chapter, List.of(),
-                    charCount, false, content, null);
+                    charCount, false, null, null);
         }
 
         if (charCount <= MEDIUM_THRESHOLD) {

@@ -41,7 +41,7 @@ class RagContextBuilderTest {
     }
 
     @Test
-    @DisplayName("短篇 <= 8000 字：全文 + 不调 RAG")
+    @DisplayName("短篇 <= 8000 字：全文走 userInput，headLines 必须为 null（防止 MAX_VAR_VALUE_CHARS=2000 触发）")
     void shortChapter() {
         String content = "a".repeat(5000);
         NovelParseChapterDO ch = chapter(content);
@@ -50,7 +50,8 @@ class RagContextBuilderTest {
 
         assertEquals(5000, ctx.charCount());
         assertFalse(ctx.includeHeadTail());
-        assertEquals(content, ctx.headLines());
+        assertNull(ctx.headLines(), "短篇正文已通过 userInput 传入，headLines 必须保持 null，避免触发 2000 字校验");
+        assertNull(ctx.tailLines());
         assertTrue(ctx.ragContext().isEmpty());
         verifyNoInteractions(ragService);
     }
