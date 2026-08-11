@@ -26,6 +26,10 @@ public enum EntityType {
     NOVEL_CHAPTER_OUTLINE("novel_chapter_outline"),
     NOVEL_EVENT_LOG("novel_event_log"),
 
+    // 素材模块（P5 接力式生成链路，P0 新增）
+    NOVEL_MATERIAL("material"),
+    NOVEL_MATERIAL_RELATION("material_relation"),
+
     // 系统级事件（不绑定具体业务实体）
     SYSTEM("system");
 

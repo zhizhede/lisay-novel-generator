@@ -136,6 +136,8 @@ public enum ResultCode {
     NOVEL_PARSE_LOG_NOT_FOUND(6012, "解析日志不存在"),
     NOVEL_PARSE_RAG_NOT_FOUND(6013, "解析 RAG 索引不存在"),
     NOVEL_MATERIAL_NOT_FOUND(6014, "素材不存在"),
+    NOVEL_MATERIAL_RELATION_NOT_FOUND(6015, "素材关联记录不存在"),
+    NOVEL_MATERIAL_ALREADY_ATTACHED(6016, "素材已挂载到该目标，请勿重复挂载"),
 
     // 61xx 生成失败
     NOVEL_OUTLINE_GENERATION_FAILED(6101, "大纲生成失败"),
@@ -185,6 +187,7 @@ public enum ResultCode {
     NOVEL_OUTLINE_ACCESS_DENIED(6308, "无权访问该大纲"),
     NOVEL_CHAPTER_ACCESS_DENIED(6309, "无权访问该章节"),
     NOVEL_MATERIAL_ACCESS_DENIED(6310, "无权访问该素材"),
+    NOVEL_MATERIAL_RELATION_ACCESS_DENIED(6311, "无权访问该素材关联"),
 
     // ============================================================
     // 66xx 4 层人设结构校验（P4-now 2026-08-02 新增，详见

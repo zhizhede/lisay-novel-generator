@@ -30,7 +30,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 /**
- * 章节生成上下文加载器（P4 · SPI L1/L2/L3 摘要压缩）。
+ * 章节生成上下文加载器（P4 · SPI L1/L2/L3 摘要压缩 + P5 P0 · SPI L4 素材上下文）。
  *
  * <p>P4 升级（详见 [`docs/plans/p4-character-template-design.md`](../../../../../../../docs/plans/p4-character-template-design.md)）：
  *
@@ -42,17 +42,24 @@ import java.util.stream.Collectors;
  *   <li>附加：当前章节出场角色的写作禁令合并去重（P4 D-6 · 修复 T-2）</li>
  * </ul>
  *
+ * <p>P5 P0 升级（新增 SPI L4）：
+ * <ul>
+ *   <li><b>L4</b>：素材上下文（CHARACTER 4 层卡 + 其他类型摘要）—— 沿生成链路自动继承</li>
+ * </ul>
+ *
  * <p>8000 token 预算分配（粗略）：
  * <ul>
- *   <li>L1 = 3500 token（细纲 500 + 4 层角色卡 3000）</li>
+ *   <li>L1 = 3000 token（细纲 500 + 4 层角色卡 2500，从原 3500 借 500 给 L4）</li>
  *   <li>L2 = 2500 token（3 章摘要各 500 + 前章末尾 800 字 ≈ 1000）</li>
  *   <li>L3 = 1500 token（项目 + 世界观 + 群像关系）</li>
+ *   <li>L4 = 500 token（素材上下文，P0 新增，从 L1 借）</li>
  *   <li>写作禁令 = 500 token</li>
  * </ul>
  *
  * @author novel-generator
  * @since P3 Day 3 (2026-08-01)
  * @updated P4 Day 4 (2026-08-02) SPI L1/L2/L3 升级
+ * @updated P5 P0 (2026-08-12) SPI L4 素材上下文
  */
 @Slf4j
 @Component
@@ -68,6 +75,9 @@ public class ChapterGenContextLoader {
     private final NovelChapterVersionMapper chapterVersionMapper;
     private final NovelWorldbuildingMapper worldbuildingMapper;
     private final ObjectMapper objectMapper;
+    // P5 P0：素材上下文注入
+    private final com.zzdzz.business.novel.service.MaterialRelationService materialRelationService;
+    private final com.zzdzz.business.novel.service.generation.MaterialContextRenderer materialContextRenderer;
 
     // ====== SPI 配置常量 ======
     /** L2 前 N 章摘要（设计稿 §15 默认 3 章） */
@@ -80,6 +90,22 @@ public class ChapterGenContextLoader {
     private static final int CHARACTER_PROFILE_MAX_CHARS = 1200;
     /** 群像关系最多取条数（L3） */
     private static final int RELATIONSHIPS_MAX_COUNT = 10;
+
+    /**
+     * CharacterProfile 反序列化专用 mapper（独立于 Spring 注入的 ObjectMapper）。
+     *
+     * <p>使用 {@link ParameterNamesModule} 才能正确反序列化 Lombok {@code @Value @Builder}
+     * 生成的 final 字段（默认 ObjectMapper 不会自动注册）。
+     *
+     * <p>独立 mapper 的好处：
+     * <ul>
+     *   <li>不依赖 Spring 自动配置（测试环境构造时也能正常工作）</li>
+     *   <li>关闭未知属性报错（payload 字段变化时不抛异常）</li>
+     * </ul>
+     */
+    private static final ObjectMapper CHARACTER_PAYLOAD_MAPPER = new ObjectMapper()
+        .registerModule(new com.fasterxml.jackson.module.paramnames.ParameterNamesModule())
+        .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
 
     /**
      * 加载章节生成上下文（P4 SPI L1/L2/L3 + 写作禁令）。
@@ -114,6 +140,21 @@ public class ChapterGenContextLoader {
         // ============ 写作禁令：出场角色合并去重（P4 D-6 修复 T-2）============
         String writingProhibitions = mergeWritingProhibitions(chapter.getProjectId(), chapterOutline);
 
+        // ============ SPI L4：素材上下文（P5 P0 新增，从 L1 借 500 token）============
+        // 渲染策略：直接挂载 + 沿细纲继承 + 沿大纲继承 → CHARACTER 4 层卡 / 其他类型摘要
+        String materials;
+        try {
+            materials = materialContextRenderer.renderForChapter(chapter.getId());
+        } catch (Exception e) {
+            // L4 渲染失败不阻塞 L1/L2/L3 主流程
+            log.warn("[SPI L4] 素材渲染失败 chapterId={}, err={}",
+                chapter.getId(), e.getMessage());
+            materials = "";
+        }
+        if (materials == null || materials.isBlank()) {
+            materials = "（本章暂无关联素材）";
+        }
+
         Integer wordCountTarget = chapterOutline == null || chapterOutline.getWordCountTarget() == null
             ? NovelConstants.DEFAULT_CHAPTER_TARGET_WORDS
             : chapterOutline.getWordCountTarget();
@@ -137,6 +178,7 @@ public class ChapterGenContextLoader {
             .macroContext(macroContext)
             .writingProhibitions(writingProhibitions)
             .prohibitionCount(countLines(writingProhibitions))
+            .materials(materials)
             .userInput(safe(userInput))
             .wordCountTarget(wordCountTarget)
             .wordCountMin(Math.max(1000, wordCountTarget * 4 / 5))
@@ -374,7 +416,7 @@ public class ChapterGenContextLoader {
                 continue;
             }
             try {
-                CharacterProfile profile = objectMapper.readValue(ch.getCharacterProfile(), CharacterProfile.class);
+                CharacterProfile profile = CHARACTER_PAYLOAD_MAPPER.readValue(ch.getCharacterProfile(), CharacterProfile.class);
                 if (profile.getWritingProhibitions() != null) {
                     prohibitions.addAll(profile.getWritingProhibitions());
                 }

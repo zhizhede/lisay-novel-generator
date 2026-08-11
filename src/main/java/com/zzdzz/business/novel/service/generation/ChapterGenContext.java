@@ -33,9 +33,15 @@ import lombok.Value;
  *   <li>{@code prohibitionCount}：禁令条数（供 Skill template 校验）</li>
  * </ul>
  *
+ * <p><b>SPI L4 · 素材上下文</b>（P5 P0 新增）：
+ * <ul>
+ *   <li>{@code materials}：当前章节关联素材渲染结果（CHARACTER 4 层卡 + 其他类型摘要）</li>
+ * </ul>
+ *
  * @author P4-novel-team
  * @since P3 Day 3 (2026-08-01)
  * @updated P4 Day 4 (2026-08-02) SPI L1/L2/L3 升级
+ * @updated P5 P0 (2026-08-12) SPI L4 素材上下文
  */
 @Value
 @Builder(toBuilder = true)
@@ -88,6 +94,15 @@ public class ChapterGenContext {
     String writingProhibitions;
     /** 禁令条数（供 Skill template 校验 min=5 max=6） */
     Integer prohibitionCount;
+
+    // === SPI L4 · 素材上下文（P5 P0 新增）===
+    /**
+     * 当前章节关联素材渲染结果（含直接挂载 + 沿细纲继承 + 沿大纲继承）。
+     * <p>CHARACTER 类型渲染 4 层结构卡，其他类型渲染"标题 + summary(100) + content(500 截断)"。
+     * <p>格式：Markdown 字符串，多素材用 {@code \n\n---\n\n} 分隔。
+     * <p>总字数控制在 2000 字（≈ 500 token，从 L1 借）。
+     */
+    String materials;
 
     // === 用户输入 ===
     String userInput;

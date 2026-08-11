@@ -114,4 +114,100 @@ public final class NovelConstants {
 
     /** 上下文摘要压缩：摘要保留章节数（L3 长程记忆） */
     public static final int SUMMARY_LONG_TERM_CHAPTERS = 3;
+
+    // ============================================================
+    // §6 SPI L4 素材上下文常量（小说"接力式"生成链路 · P0 业务侧）
+    // ============================================================
+
+    /** SPI L1 ~ L4 上下文总 token 预算（8000 不变） */
+    public static final int SPI_CONTEXT_TOTAL_BUDGET = 8000;
+
+    /** SPI L1 主角色 token 预算（章节生成主轴，3500 → 3000 借 500 给 L4） */
+    public static final int SPI_L1_MAIN_CHARACTER_BUDGET = 3000;
+
+    /** SPI L2 配角 token 预算（固定 2500） */
+    public static final int SPI_L2_SUPPORT_CHARACTER_BUDGET = 2500;
+
+    /** SPI L3 长程记忆 token 预算（固定 1500） */
+    public static final int SPI_L3_MEMORY_BUDGET = 1500;
+
+    /** SPI L4 素材上下文 token 预算（500，从 L1 借） */
+    public static final int SPI_L4_MATERIAL_BUDGET = 500;
+
+    /** 写作禁令 token 预算（500，硬性不可压缩） */
+    public static final int WRITING_RESTRICTION_BUDGET = 500;
+
+    /** SPI L4 单次拉取素材上限（按 sort_order ASC 取前 N 条） */
+    public static final int MATERIALS_TOP_N = 10;
+
+    /** CHARACTER 类型渲染上限（4 层结构卡 ~1200 字） */
+    public static final int MATERIAL_CHAR_CARD_CHARS = 1200;
+
+    /** 非 CHARACTER 类型渲染：summary 上限（100 字） */
+    public static final int MATERIAL_OTHER_SUMMARY_CHARS = 100;
+
+    /** 非 CHARACTER 类型渲染：content 截断（500 字） */
+    public static final int MATERIAL_OTHER_CONTENT_CHARS = 500;
+
+    // ============================================================
+    // §7 素材关联 target_type 枚举（与 material_relation.target_type 对齐）
+    // ============================================================
+
+    public static final String TARGET_TYPE_OUTLINE = "OUTLINE";
+    public static final String TARGET_TYPE_CHAPTER_OUTLINE = "CHAPTER_OUTLINE";
+    public static final String TARGET_TYPE_CHAPTER = "CHAPTER";
+    public static final String TARGET_TYPE_VOLUME = "VOLUME"; // P2 预留
+
+    // ============================================================
+    // §8 素材关联 role 枚举（与 material_relation.role 对齐）
+    // ============================================================
+
+    public static final String RELATION_ROLE_REFERENCE = "REFERENCE";
+    public static final String RELATION_ROLE_FORESHADOW = "FORESHADOW";     // P2 扩展
+    public static final String RELATION_ROLE_INSPIRATION = "INSPIRATION";   // P2 扩展
+
+    // ============================================================
+    // §9 素材关联 source_type 枚举（与 material_relation.source_type 对齐）
+    // ============================================================
+
+    /** AI 自动挂载（生成完成时由 MaterialRelationService.attachAllByProject 触发） */
+    public static final String SOURCE_TYPE_GENERATED = "GENERATED";
+
+    /** 用户手动挂载（Controller API / 用户 UI 操作） */
+    public static final String SOURCE_TYPE_MANUAL = "MANUAL";
+
+    // ============================================================
+    // §10 素材类型优先级（SPI L4 渲染排序，权重越大越靠前）
+    // ============================================================
+
+    /** CHARACTER 优先级（最高，4 层结构卡渲染） */
+    public static final int MATERIAL_TYPE_PRIORITY_CHARACTER = 100;
+
+    /** SCENE 优先级（场景描写，正文生成时优先级次高） */
+    public static final int MATERIAL_TYPE_PRIORITY_SCENE = 80;
+
+    /** WORLDVIEW 优先级（世界观设定） */
+    public static final int MATERIAL_TYPE_PRIORITY_WORLDVIEW = 70;
+
+    /** ITEM 优先级（道具/物品） */
+    public static final int MATERIAL_TYPE_PRIORITY_ITEM = 60;
+
+    /** FORESHADOW 优先级（伏笔，剧情引导） */
+    public static final int MATERIAL_TYPE_PRIORITY_FORESHADOW = 50;
+
+    /** EVENT 优先级（事件） */
+    public static final int MATERIAL_TYPE_PRIORITY_EVENT = 40;
+
+    /** LOCATION 优先级（地点） */
+    public static final int MATERIAL_TYPE_PRIORITY_LOCATION = 30;
+
+    /** 默认素材类型优先级（未识别类型兜底） */
+    public static final int MATERIAL_TYPE_PRIORITY_DEFAULT = 0;
+
+    // ============================================================
+    // §11 素材关联事件类型（novel_event_log.event_type）
+    // ============================================================
+
+    public static final String EVENT_MATERIAL_RELATION_ATTACHED = "MATERIAL_RELATION_ATTACHED";
+    public static final String EVENT_MATERIAL_RELATION_DETACHED = "MATERIAL_RELATION_DETACHED";
 }

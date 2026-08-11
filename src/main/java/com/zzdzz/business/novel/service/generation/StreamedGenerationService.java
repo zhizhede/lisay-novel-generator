@@ -4,6 +4,7 @@ import com.zzdzz.ai.skill.engine.SkillEngine;
 import com.zzdzz.ai.skill.engine.SkillStreamObserver;
 import com.zzdzz.ai.skill.model.SkillRequest;
 import com.zzdzz.business.novel.api.dto.GenerationStreamReq;
+import com.zzdzz.business.novel.common.NovelConstants;
 import com.zzdzz.business.novel.persistence.entity.NovelChapterDO;
 import com.zzdzz.business.novel.persistence.entity.NovelChapterOutlineDO;
 import com.zzdzz.business.novel.persistence.entity.NovelChapterVersionDO;
@@ -14,6 +15,7 @@ import com.zzdzz.business.novel.persistence.mapper.NovelChapterOutlineMapper;
 import com.zzdzz.business.novel.persistence.mapper.NovelChapterVersionMapper;
 import com.zzdzz.business.novel.persistence.mapper.NovelMaterialMapper;
 import com.zzdzz.business.novel.persistence.mapper.NovelOutlineMapper;
+import com.zzdzz.business.novel.service.MaterialRelationService;
 import com.zzdzz.common.exception.BizException;
 import com.zzdzz.common.result.ResultCode;
 import lombok.RequiredArgsConstructor;
@@ -28,7 +30,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * 流式生成统一服务（P4 D-14 / D-16 断点续传）。
+ * 流式生成统一服务（P4 D-14 / D-16 断点续传 + P5 P0 接力式生成链路）。
  *
  * <p>职责：
  * <ul>
@@ -36,6 +38,8 @@ import java.util.Map;
  *   <li>在流式回调中推进状态机（0/5 → 1 → 2/5）</li>
  *   <li>完成后落库（章节多版本 / 细纲 / 大纲 / 素材）</li>
  *   <li><b>P4 D-16 断点续传</b>：客户端传 {@code accumulated} 时进入 prompt continuation 模式</li>
+ *   <li><b>P5 P0 接力式生成链路</b>：大纲/细纲/章节生成完成时调用
+ *       {@link MaterialRelationService#attachAllByProject} 自动挂载全部素材</li>
  * </ul>
  *
  * <h3>D-16 断点续传机制</h3>
@@ -48,8 +52,18 @@ import java.util.Map;
  *   <li>落库时合并 accumulated + 新生成内容</li>
  * </ol>
  *
+ * <h3>P5 P0 接力式生成链路</h3>
+ * <p>生成完成时自动挂载全部素材（用户后续可解挂）：
+ * <ul>
+ *   <li>大纲完成 → attachAllByProject(projectId, OUTLINE, outlineId)</li>
+ *   <li>细纲完成 → attachAllByProject(projectId, CHAPTER_OUTLINE, chapterOutlineId)</li>
+ *   <li>章节完成 → attachAllByProject(projectId, CHAPTER, chapterId)</li>
+ *   <li>素材完成 → 不挂载（新素材无 target）</li>
+ * </ul>
+ *
  * @author novel-generator
  * @since P4 D-14（2026-08-05）/ D-16（2026-08-06）
+ * @updated P5 P0（2026-08-12）接力式生成链路 - 自动挂载全部素材
  */
 @Slf4j
 @Service
@@ -63,6 +77,8 @@ public class StreamedGenerationService {
     @Autowired @Lazy private NovelChapterOutlineMapper chapterOutlineMapper;
     @Autowired @Lazy private NovelOutlineMapper outlineMapper;
     @Autowired @Lazy private NovelMaterialMapper materialMapper;
+    // P5 P0：接力式生成链路 - 自动挂载素材
+    @Autowired @Lazy private MaterialRelationService materialRelationService;
 
     // ─────────────────────────────────────────────────────────────
     // 公开 API
@@ -120,6 +136,9 @@ public class StreamedGenerationService {
                 try {
                     String fullContent = prior + finalContent;
                     Long versionId = persistChapter(chapter, fullContent);
+                    // P5 P0：章节完成时自动挂载该项目全部素材（用户后续可解挂）
+                    materialRelationService.attachAllByProject(
+                        chapter.getProjectId(), NovelConstants.TARGET_TYPE_CHAPTER, chapter.getId());
                     Map<String, Object> meta = new LinkedHashMap<>();
                     meta.put("chars", fullContent.length());
                     meta.put("versionId", versionId);
@@ -162,6 +181,9 @@ public class StreamedGenerationService {
                     outline.setSummary(fullContent.length() > 500 ? fullContent.substring(0, 500) : fullContent);
                     outline.setStatus((short) 2);
                     chapterOutlineMapper.updateById(outline);
+                    // P5 P0：细纲完成时自动挂载该项目全部素材（用户后续可解挂）
+                    materialRelationService.attachAllByProject(
+                        outline.getProjectId(), NovelConstants.TARGET_TYPE_CHAPTER_OUTLINE, outline.getId());
                     Map<String, Object> meta = Map.of("chars", fullContent.length(), "resumed", !prior.isEmpty());
                     SseStreamSupport.sendDone(emitter, outline.getId(), meta);
                 } catch (Exception e) {
@@ -198,6 +220,9 @@ public class StreamedGenerationService {
                     outline.setSummary(fullContent.length() > 500 ? fullContent.substring(0, 500) : fullContent);
                     outline.setStatus((short) 2);
                     outlineMapper.updateById(outline);
+                    // P5 P0：大纲完成时自动挂载该项目全部素材（用户后续可解挂）
+                    materialRelationService.attachAllByProject(
+                        outline.getProjectId(), NovelConstants.TARGET_TYPE_OUTLINE, outline.getId());
                     SseStreamSupport.sendDone(emitter, outline.getId(),
                             Map.of("chars", fullContent.length(), "resumed", !prior.isEmpty()));
                 } catch (Exception e) {
