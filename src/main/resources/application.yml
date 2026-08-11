@@ -20,7 +20,7 @@ spring:
   # PostgreSQL 数据源（敏感信息通过环境变量 / application-local.yml 注入）
   datasource:
     driver-class-name: org.postgresql.Driver
-    url: ${DB_URL:jdbc:postgresql://localhost:5432/novel_generator}
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/novel_generator?stringtype=unspecified&useUnicode=true&characterEncoding=UTF-8&currentSchema=public}
     username: ${DB_USERNAME:postgres}
     password: ${DB_PASSWORD:}
     hikari:

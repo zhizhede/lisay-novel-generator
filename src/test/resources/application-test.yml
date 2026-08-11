@@ -22,6 +22,8 @@ spring:
       schema-locations:
         - classpath:db/init/init-100-novel-tables.sql
         - classpath:db/init/init-200-material-tables.sql
+        - classpath:db/init/init-202-material-relation-tables.sql
+        - classpath:db/init/init-203-material-relation-permissions.sql
         - classpath:db/init/init-300-workflow-tables.sql
         - classpath:db/init/init-350-novel-parse-tables.sql
         - classpath:db/migrate/init-355-add-parse-outline-id.sql
