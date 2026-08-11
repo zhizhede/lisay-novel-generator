@@ -1,0 +1,194 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.zzdzz.business.novel.persistence.mapper.MaterialRelationMapper">
+
+    <!--
+        素材关联表 SQL（小说"接力式"生成链路 · P0 业务侧）
+        详见 init-202-material-relation-tables.sql
+        设计要点：
+          - 全部 SQL 显式追加 deleted=0 条件（即使有 @TableLogic，部分场景仍需显式过滤）
+          - 排序固定：sort_order ASC, create_time ASC（SPI L4 渲染顺序）
+          - 批量插入走单 SQL INSERT VALUES (...), (...), ... 比循环单 insert 快 ~10x
+    -->
+
+    <!-- 通用结果映射 -->
+    <resultMap id="BaseResultMap" type="com.zzdzz.business.novel.persistence.entity.MaterialRelationDO">
+        <id property="id" column="id"/>
+        <result property="materialId" column="material_id"/>
+        <result property="targetType" column="target_type"/>
+        <result property="targetId" column="target_id"/>
+        <result property="role" column="role"/>
+        <result property="sourceType" column="source_type"/>
+        <result property="sortOrder" column="sort_order"/>
+        <result property="deleted" column="deleted"/>
+        <result property="version" column="version"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateTime" column="update_time"/>
+        <result property="createdBy" column="created_by"/>
+        <result property="updatedBy" column="updated_by"/>
+    </resultMap>
+
+    <!-- 素材实体结果映射（SPI L4 JOIN material 表用） -->
+    <resultMap id="MaterialResultMap" type="com.zzdzz.business.novel.persistence.entity.NovelMaterialDO">
+        <id property="id" column="m_id"/>
+        <result property="projectId" column="m_project_id"/>
+        <result property="categoryId" column="m_category_id"/>
+        <result property="code" column="m_code"/>
+        <result property="title" column="m_title"/>
+        <result property="type" column="m_type"/>
+        <result property="summary" column="m_summary"/>
+        <result property="content" column="m_content"/>
+        <result property="payload" column="m_payload"/>
+        <result property="keywords" column="m_keywords"/>
+        <result property="sourceType" column="m_source_type"/>
+        <result property="sourceRef" column="m_source_ref"/>
+        <result property="visibility" column="m_visibility"/>
+        <result property="status" column="m_status"/>
+        <result property="useCount" column="m_use_count"/>
+        <result property="lastUsedTime" column="m_last_used_time"/>
+        <result property="createTime" column="m_create_time"/>
+        <result property="updateTime" column="m_update_time"/>
+    </resultMap>
+
+    <!-- 按 target 查挂载关系 -->
+    <select id="selectByTarget" resultMap="BaseResultMap">
+        SELECT id, material_id, target_type, target_id, role, source_type, sort_order,
+               deleted, version, create_time, update_time, created_by, updated_by
+        FROM material_relation
+        WHERE target_type = #{targetType}
+          AND target_id = #{targetId}
+          AND deleted = 0
+        ORDER BY sort_order ASC, create_time ASC
+    </select>
+
+    <!-- 按 target + 继承链查挂载关系（多 target 查询，去重保序） -->
+    <select id="selectByTargetInheritance" resultMap="BaseResultMap">
+        SELECT DISTINCT ON (material_id)
+               id, material_id, target_type, target_id, role, source_type, sort_order,
+               deleted, version, create_time, update_time, created_by, updated_by
+        FROM material_relation
+        WHERE deleted = 0
+          AND (
+              (target_type = #{targetType} AND target_id = #{targetId})
+              <if test="inheritanceTypes != null and inheritanceTypes.size() > 0">
+              <foreach collection="inheritanceTypes" item="type" index="i" open=" OR (" close=")">
+                  (target_type = #{type}
+                  <if test="inheritanceIds != null and inheritanceIds.size() > i">
+                  AND target_id = #{inheritanceIds[${i}]}
+                  </if>
+                  )
+              </foreach>
+              </if>
+          )
+        ORDER BY material_id, sort_order ASC, create_time ASC
+    </select>
+
+    <!-- 按素材 id 查所有引用关系 -->
+    <select id="selectByMaterial" resultMap="BaseResultMap">
+        SELECT id, material_id, target_type, target_id, role, source_type, sort_order,
+               deleted, version, create_time, update_time, created_by, updated_by
+        FROM material_relation
+        WHERE material_id = #{materialId}
+          AND deleted = 0
+        ORDER BY create_time DESC
+    </select>
+
+    <!-- 按 target 直接拉素材实体（JOIN material 表，仅 status=2） -->
+    <select id="selectMaterialsByTarget" resultMap="MaterialResultMap">
+        SELECT m.id AS m_id, m.project_id AS m_project_id, m.category_id AS m_category_id,
+               m.code AS m_code, m.title AS m_title, m.type AS m_type, m.summary AS m_summary,
+               m.content AS m_content, m.payload AS m_payload, m.keywords AS m_keywords,
+               m.source_type AS m_source_type, m.source_ref AS m_source_ref,
+               m.visibility AS m_visibility, m.status AS m_status, m.use_count AS m_use_count,
+               m.last_used_time AS m_last_used_time,
+               m.create_time AS m_create_time, m.update_time AS m_update_time
+        FROM material_relation r
+        INNER JOIN material m ON r.material_id = m.id
+        WHERE r.target_type = #{targetType}
+          AND r.target_id = #{targetId}
+          AND r.deleted = 0
+          AND m.deleted = 0
+          AND m.status = 2
+        ORDER BY r.sort_order ASC, r.create_time ASC
+    </select>
+
+    <!-- 按 target + 继承链拉素材实体（多 target JOIN） -->
+    <select id="selectMaterialsByTargetInheritance" resultMap="MaterialResultMap">
+        SELECT DISTINCT ON (m.id)
+               m.id AS m_id, m.project_id AS m_project_id, m.category_id AS m_category_id,
+               m.code AS m_code, m.title AS m_title, m.type AS m_type, m.summary AS m_summary,
+               m.content AS m_content, m.payload AS m_payload, m.keywords AS m_keywords,
+               m.source_type AS m_source_type, m.source_ref AS m_source_ref,
+               m.visibility AS m_visibility, m.status AS m_status, m.use_count AS m_use_count,
+               m.last_used_time AS m_last_used_time,
+               m.create_time AS m_create_time, m.update_time AS m_update_time
+        FROM material_relation r
+        INNER JOIN material m ON r.material_id = m.id
+        WHERE r.deleted = 0
+          AND m.deleted = 0
+          AND m.status = 2
+          AND (
+              (r.target_type = #{targetType} AND r.target_id = #{targetId})
+              <if test="inheritanceTypes != null and inheritanceTypes.size() > 0">
+              OR
+              <foreach collection="inheritanceTypes" item="type" index="i"
+                       separator=" OR "
+                       open="(" close=")">
+                  (r.target_type = #{type}
+                  <if test="inheritanceIds != null and inheritanceIds.size() > i">
+                  AND r.target_id = #{inheritanceIds[${i}]}
+                  </if>
+                  )
+              </foreach>
+              </if>
+          )
+        ORDER BY m.id, r.sort_order ASC, r.create_time ASC
+    </select>
+
+    <!-- 按项目 id 查所有素材（自动挂载前查询） -->
+    <select id="selectMaterialsByProject" resultMap="MaterialResultMap">
+        SELECT m.id AS m_id, m.project_id AS m_project_id, m.category_id AS m_category_id,
+               m.code AS m_code, m.title AS m_title, m.type AS m_type, m.summary AS m_summary,
+               m.content AS m_content, m.payload AS m_payload, m.keywords AS m_keywords,
+               m.source_type AS m_source_type, m.source_ref AS m_source_ref,
+               m.visibility AS m_visibility, m.status AS m_status, m.use_count AS m_use_count,
+               m.last_used_time AS m_last_used_time,
+               m.create_time AS m_create_time, m.update_time AS m_update_time
+        FROM material m
+        WHERE m.project_id = #{projectId}
+          AND m.deleted = 0
+          AND m.status = 2
+        ORDER BY m.create_time DESC
+    </select>
+
+    <!-- 批量插入（自动挂载 N 条素材场景） -->
+    <!-- 批量插入（自动挂载 N 条素材场景，id 显式调 nextval 避免 NULL 写入）
+         原因：MyBatis-Plus IdType.ASSIGN_ID 在 BaseAuditEntity 上会反射写 id=null，
+              导致 PostgreSQL DEFAULT nextval 不生效，必须显式 nextval() -->
+    <insert id="insertBatch">
+        INSERT INTO material_relation
+            (id, material_id, target_type, target_id, role, source_type, sort_order,
+             deleted, version, create_time, update_time, created_by, updated_by)
+        VALUES
+        <foreach collection="list" item="rel" separator=",">
+            (nextval('material_relation_id_seq'), #{rel.materialId}, #{rel.targetType}, #{rel.targetId},
+             #{rel.role}, #{rel.sourceType}, #{rel.sortOrder}, 0, 0, NOW(), NOW(),
+             #{rel.createdBy}, #{rel.updatedBy})
+        </foreach>
+    </insert>
+
+    <!-- 删除指定 target + material 复合 key 的挂载关系（自动挂载前清理） -->
+    <delete id="deleteByTargetAndMaterials">
+        UPDATE material_relation
+        SET deleted = 1, update_time = NOW()
+        WHERE target_type = #{targetType}
+          AND target_id = #{targetId}
+          AND source_type = #{sourceType}
+          AND deleted = 0
+          AND material_id IN
+          <foreach collection="materialIds" item="mid" open="(" separator="," close=")">
+              #{mid}
+          </foreach>
+    </delete>
+
+</mapper>
