@@ -3,6 +3,7 @@ package com.zzdzz.common.exception;
 import com.zzdzz.common.exception.errorcode.ErrorCodeTranslatorChain;
 import com.zzdzz.common.result.Result;
 import com.zzdzz.common.result.ResultCode;
+import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -47,12 +48,48 @@ public class GlobalExceptionAdvice {
 
     private final ErrorCodeTranslatorChain translatorChain;
 
+    /**
+     * 🆕 P5 (2026-08-14) SSE 流式端点错误兜底。
+     *
+     * <p>controller 返回 SseEmitter 时，Spring MVC 已经把响应头锁成
+     * Content-Type: text/event-stream。此时 Advice 若按正常路径返回
+     * Result&lt;Void&gt;(LinkedHashMap)，Jackson 找不到 SSE 序列化器，
+     * 会抛 HttpMessageNotWritableException：响应体为空 → 客户端 SSE 客户端
+     * 永远拿不到 error 事件，前端弹窗一直显示"生成中"直到 5 分钟超时。
+     *
+     * <p>所有 handler 统一调用此方法：当 Content-Type 已被锁成 SSE 时，
+     * 直接 write SSE error 事件到原始 response writer，绕过 Jackson 序列化链路。
+     *
+     * @return true 表示已用 SSE 通道写出错误（handler 应返回 null 跳过默认渲染）
+     */
+    private boolean tryWriteSseError(HttpServletResponse response, int code, String message) {
+        if (response == null || response.getContentType() == null) return false;
+        if (!response.getContentType().toLowerCase().contains("text/event-stream")) return false;
+        String safe = message == null ? "未知错误"
+                : message.replace("\\", "\\\\").replace("\"", "\\\"")
+                          .replace("\n", " ").replace("\r", " ");
+        String body = "event: error\n"
+                    + "data: {\"code\":" + code + ",\"message\":\"" + safe + "\"}\n\n";
+        try {
+            response.setStatus(200);
+            response.getWriter().write(body);
+            response.getWriter().flush();
+            return true;
+        } catch (java.io.IOException io) {
+            log.warn("[SSE error fallback] 写响应失败", io);
+            return false;
+        }
+    }
+
     // ============ 业务异常（最高优先级） ============
 
     /** 业务异常 - Service 主动抛 BizException */
     @ExceptionHandler(BizException.class)
-    public Result<Void> handleBiz(BizException e) {
+    public Result<Void> handleBiz(BizException e, HttpServletResponse response) {
         log.warn("BizException: code={}, msg={}", e.getCode(), e.getMessage());
+        if (tryWriteSseError(response, e.getCode(), e.getMessage())) {
+            return null;
+        }
         return Result.error(e.getCode(), e.getMessage());
     }
 
@@ -68,18 +105,20 @@ public class GlobalExceptionAdvice {
         DataIntegrityViolationException.class,
         DuplicateKeyException.class
     })
-    public Result<Void> handleInfra(Throwable t) {
-        if (translatorChain == null) {
-            // 兼容测试场景：standaloneSetup 传 null
-            return handleAnyThrowable(t);
+    public Result<Void> handleInfra(Throwable t, HttpServletResponse response) {
+        Integer bizCode = null;
+        if (translatorChain != null) {
+            bizCode = translatorChain.mapToBizErrorCode(t);
         }
-        Integer bizCode = translatorChain.mapToBizErrorCode(t);
-        if (bizCode != null) {
-            log.warn("Infra exception → biz code {}: {}", bizCode, t.getMessage());
-            return Result.error(bizCode, t.getMessage());
+        if (bizCode == null) {
+            // 责任链不识别 → 兜底
+            return handleAnyThrowable(t, response);
         }
-        // 责任链不识别 → 兜底
-        return handleAnyThrowable(t);
+        log.warn("Infra exception → biz code {}: {}", bizCode, t.getMessage());
+        if (tryWriteSseError(response, bizCode, t.getMessage())) {
+            return null;
+        }
+        return Result.error(bizCode, t.getMessage());
     }
 
     // ============ Web 框架异常族 ============
@@ -140,15 +179,21 @@ public class GlobalExceptionAdvice {
     // ============ 兜底 ============
 
     @ExceptionHandler(Exception.class)
-    public Result<Void> handleAny(Exception e) {
+    public Result<Void> handleAny(Exception e, HttpServletResponse response) {
         log.error("Unexpected exception", e);
+        if (tryWriteSseError(response, ResultCode.INTERNAL_ERROR.getCode(), "服务器内部错误")) {
+            return null;
+        }
         return Result.error(ResultCode.INTERNAL_ERROR);
     }
 
     /** 兜底（Throwable - 包含 Error 子类） */
     @ExceptionHandler(Throwable.class)
-    public Result<Void> handleAnyThrowable(Throwable t) {
+    public Result<Void> handleAnyThrowable(Throwable t, HttpServletResponse response) {
         log.error("Unexpected throwable", t);
+        if (tryWriteSseError(response, ResultCode.INTERNAL_ERROR.getCode(), "服务器内部错误")) {
+            return null;
+        }
         return Result.error(ResultCode.INTERNAL_ERROR);
     }
 }
