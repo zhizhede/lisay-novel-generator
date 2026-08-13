@@ -469,7 +469,7 @@ function goCreateProject() {
       v-model="dialogVisible"
       :kind="kind"
       :target-id="dialogTargetId"
-      :preset-skill-code="kind === 'chapter' ? 'chapter-gen.v1' : kind === 'chapter-outline' ? 'chapter-outline.v1' : kind === 'outline' ? 'outline.v1' : 'material-gen.v1'"
+      :preset-skill-code="kind === 'chapter' ? 'novel.chapter' : kind === 'chapter-outline' ? 'novel.chapter-outline.v1' : kind === 'outline' ? 'novel.outline' : 'novel.chapter'"
       @success="onGenerateSuccess"
     />
   </div>
