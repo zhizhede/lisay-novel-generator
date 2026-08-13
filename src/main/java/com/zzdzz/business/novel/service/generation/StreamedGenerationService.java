@@ -137,8 +137,13 @@ public class StreamedGenerationService {
                     String fullContent = prior + finalContent;
                     Long versionId = persistChapter(chapter, fullContent);
                     // P5 P0：章节完成时自动挂载该项目全部素材（用户后续可解挂）
-                    materialRelationService.attachAllByProject(
-                        chapter.getProjectId(), NovelConstants.TARGET_TYPE_CHAPTER, chapter.getId());
+                    try {
+                        materialRelationService.attachAllByProject(
+                            chapter.getProjectId(), NovelConstants.TARGET_TYPE_CHAPTER, chapter.getId());
+                    } catch (Exception relateEx) {
+                        // 素材挂载是辅助链路，不应阻塞章节完成态的 commit
+                        log.warn("[chapter-streamed] 自动挂载素材失败，已忽略（章节已生成）: {}", relateEx.getMessage());
+                    }
                     Map<String, Object> meta = new LinkedHashMap<>();
                     meta.put("chars", fullContent.length());
                     meta.put("versionId", versionId);
@@ -147,6 +152,7 @@ public class StreamedGenerationService {
                     meta.put("completionTokens", completionTokens);
                     SseStreamSupport.sendDone(emitter, chapter.getId(), meta);
                 } catch (Exception e) {
+                    // 落库失败（DB / Jackson 序列化等核心错误）→ markFailed
                     log.error("[chapter-streamed] 落库失败", e);
                     markFailed(chapter);
                     SseStreamSupport.sendError(emitter, "章节落库失败: " + e.getMessage());
@@ -182,8 +188,12 @@ public class StreamedGenerationService {
                     outline.setStatus((short) 2);
                     chapterOutlineMapper.updateById(outline);
                     // P5 P0：细纲完成时自动挂载该项目全部素材（用户后续可解挂）
-                    materialRelationService.attachAllByProject(
-                        outline.getProjectId(), NovelConstants.TARGET_TYPE_CHAPTER_OUTLINE, outline.getId());
+                    try {
+                        materialRelationService.attachAllByProject(
+                            outline.getProjectId(), NovelConstants.TARGET_TYPE_CHAPTER_OUTLINE, outline.getId());
+                    } catch (Exception relateEx) {
+                        log.warn("[chapter-outline-streamed] 自动挂载素材失败，已忽略（细纲已生成）: {}", relateEx.getMessage());
+                    }
                     Map<String, Object> meta = Map.of("chars", fullContent.length(), "resumed", !prior.isEmpty());
                     SseStreamSupport.sendDone(emitter, outline.getId(), meta);
                 } catch (Exception e) {
@@ -371,6 +381,12 @@ public class StreamedGenerationService {
     public Long persistChapter(NovelChapterDO chapter, String fullContent) {
         NovelChapterVersionDO version = new NovelChapterVersionDO();
         version.setChapterId(chapter.getId());
+        // P5 (2026-08-14) 修复：novel_chapter_version.project_id 是 NOT NULL 约束，
+        // 必须从 chapter 冗余写入，否则落库报 DataIntegrityViolationException：
+        //   "null value in column \"project_id\" of relation \"novel_chapter_version\""
+        // 之前漏写导致 SSE 链路在 onComplete 落库失败时，handleAny 拿不到 SseEmitter，
+        // 客户端永远拿不到错误事件（参考 P5 诊断笔记）。
+        version.setProjectId(chapter.getProjectId());
         version.setContent(fullContent);
         version.setWordCount(fullContent.length());
         version.setVersionTag("v" + System.currentTimeMillis());
@@ -389,7 +405,16 @@ public class StreamedGenerationService {
 
     private void markFailed(NovelChapterDO chapter) {
         try {
-            chapter.setStatus((short) 5);
+            // P5 P0 修复：仅当 chapter 仍在草稿(0) / 生成中(1) 时才覆盖为 5。
+            // 否则在 onComplete 里 sendDone 抛 RuntimeException（无 handler 的测试场景常见），
+            // 会把刚写入的 status=2 错误覆盖回 5，前端会显示「生成失败」。
+            Short current = chapter.getStatus() == null ? NovelConstants.STATUS_DRAFT : chapter.getStatus();
+            if (!current.equals(NovelConstants.STATUS_DRAFT) && !current.equals(NovelConstants.STATUS_GENERATING)) {
+                log.debug("[chapter-streamed] skip markFailed, chapter 已进入成功态 status={}", current);
+                return;
+            }
+            chapter.setStatus(NovelConstants.STATUS_GENERATION_FAILED);
+            chapter.setErrorMessage("章节生成失败");
             chapterMapper.updateById(chapter);
         } catch (Exception e) {
             log.warn("[chapter-streamed] markFailed 异常已忽略: {}", e.getMessage());
