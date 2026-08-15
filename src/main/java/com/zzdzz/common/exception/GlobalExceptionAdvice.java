@@ -1,5 +1,8 @@
 package com.zzdzz.common.exception;
 
+import com.fasterxml.jackson.core.JsonParseException;
+import com.fasterxml.jackson.databind.exc.InvalidFormatException;
+import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import com.zzdzz.common.exception.errorcode.ErrorCodeTranslatorChain;
 import com.zzdzz.common.result.Result;
 import com.zzdzz.common.result.ResultCode;
@@ -10,6 +13,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
@@ -20,25 +24,34 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 import java.util.stream.Collectors;
 
 /**
- * 全局异常处理（重构版，2026-07-30）。
+ * 全局异常处理（重构版，2026-07-30 + Q4 重构 2026-08-15）。
  *
-     * <p>设计改进：
-      * <ul>
-      *   <li>🆕 集成 {@link ErrorCodeTranslatorChain}：基建异常（乐观锁、唯一约束等）
-      *       通过责任链映射到业务错误码，不再全部走 3000 兜底</li>
-      *   <li>🆕 补充 Web 异常族（405/400/404 等），返回精准业务码</li>
-      *   <li>🆕 MethodArgumentNotValidException 返回 BAD_REQUEST 而非 2000（语义更准）</li>
-      *   <li>🆕 NoResourceFoundException 返回 DATA_NOT_FOUND 而非 INTERNAL_ERROR
-      *       （URL 拼错/路由缺失不再污染 ERROR 日志）</li>
-      * </ul>
-      *
-      * <p>修复的关键 bug：
-      * <ul>
-      *   <li>🐛 #2：OptimisticLockingFailureException 现在 → 3001 OPTIMISTIC_LOCK
-      *       （之前 → 3000 INTERNAL_ERROR）</li>
-      *   <li>🆕 DataIntegrityViolationException 现在按 constraint name 路由到
-      *       4123/4125/1009/6201/3006（之前 → 3000）</li>
-      * </ul>
+ * <p>设计改进：
+ * <ul>
+ *   <li>🆕 集成 {@link ErrorCodeTranslatorChain}：基建异常（乐观锁、唯一约束等）
+ *       通过责任链映射到业务错误码，不再全部走 3000 兜底</li>
+ *   <li>🆕 补充 Web 异常族（405/400/404 等），返回精准业务码</li>
+ *   <li>🆕 MethodArgumentNotValidException 返回 BAD_REQUEST 而非 2000（语义更准）</li>
+ *   <li>🆕 NoResourceFoundException 返回 DATA_NOT_FOUND 而非 INTERNAL_ERROR
+ *       （URL 拼错/路由缺失不再污染 ERROR 日志）</li>
+ *   <li>🆕 [Q4 重构 2026-08-15] 请求体格式错误细分 4 类（2110-2113）：
+ *       <ul>
+ *         <li>2110 JSON_SYNTAX_ERROR：JsonParseException（缺括号/逗号等）</li>
+ *         <li>2111 FIELD_TYPE_MISMATCH：InvalidFormatException（String→Long 等）</li>
+ *         <li>2112 FIELD_FORMAT_INVALID：MismatchedInputException（非 InvalidFormat）</li>
+ *         <li>2113 UNSUPPORTED_MEDIA_TYPE：HttpMediaTypeNotSupportedException</li>
+ *       </ul>
+ *   </li>
+ * </ul>
+ *
+ * <p>修复的关键 bug：
+ * <ul>
+ *   <li>🐛 #2：OptimisticLockingFailureException 现在 → 3001 OPTIMISTIC_LOCK
+ *       （之前 → 3000 INTERNAL_ERROR）</li>
+ *   <li>🆕 DataIntegrityViolationException 现在按 constraint name 路由到
+ *       4123/4125/1009/6201/3006（之前 → 3000）</li>
+ *   <li>🆕 [Q4] 请求体格式错误细分 4 类，前端可针对 code 走不同 UI 提示</li>
+ * </ul>
  */
 @Slf4j
 @RestControllerAdvice
@@ -118,11 +131,59 @@ public class GlobalExceptionAdvice {
         return Result.error(ResultCode.BAD_REQUEST.getCode(), msg);
     }
 
-    /** 请求体格式错误（JSON 解析失败） */
+    /**
+     * [Q4 重构 2026-08-15] 请求体格式错误细分：按 cause Jackson 子异常类型分发到 2110/2111/2112。
+     *
+     * <p>判定顺序（重要）：
+     * <ol>
+     *   <li>{@link JsonParseException} → 2110（语法错：缺括号/逗号/引号等）</li>
+     *   <li>{@link InvalidFormatException} → 2111（字段类型错：String→Long 等；
+     *       注意 InvalidFormatException 是 MismatchedInputException 子类，必须先判）</li>
+     *   <li>{@link MismatchedInputException} → 2112（字段格式错：日期/枚举值等非类型问题）</li>
+     *   <li>兜底：返回 2000 BAD_REQUEST + "请求体格式错误"（保持兼容）</li>
+     * </ol>
+     *
+     * <p>message 策略：透传 Jackson 原生 message（含行号列号/字段路径/期望类型）+ 业务前缀。
+     * 不做正则解析异常 message —— Jackson 原生 message 已经包含足够信息。
+     */
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public Result<Void> handleUnreadable(HttpMessageNotReadableException e) {
-        log.warn("Request body unreadable: {}", e.getMessage());
+        Throwable cause = e.getCause();
+        String rawMsg = cause != null ? cause.getMessage() : e.getMessage();
+
+        if (cause instanceof JsonParseException jpe) {
+            log.warn("JSON syntax error: {}", rawMsg);
+            return Result.error(ResultCode.JSON_SYNTAX_ERROR.getCode(),
+                    "JSON 语法错误: " + rawMsg);
+        }
+        if (cause instanceof InvalidFormatException ife) {
+            log.warn("Field type mismatch: {}", rawMsg);
+            return Result.error(ResultCode.FIELD_TYPE_MISMATCH.getCode(),
+                    "字段类型错误: " + rawMsg);
+        }
+        if (cause instanceof MismatchedInputException mie) {
+            log.warn("Field format invalid: {}", rawMsg);
+            return Result.error(ResultCode.FIELD_FORMAT_INVALID.getCode(),
+                    "字段格式错误: " + rawMsg);
+        }
+        // 兜底：保持原行为（2000 + 硬编码 message），不破坏既有 E2E 断言
+        log.warn("Request body unreadable: {}", rawMsg);
         return Result.error(ResultCode.BAD_REQUEST.getCode(), "请求体格式错误");
+    }
+
+    /**
+     * [Q4 重构 2026-08-15 新增] Content-Type 错误 / 缺失。
+     *
+     * <p>触发场景：前端发 text/plain / application/xml / 没设 Content-Type 等。
+     * 原本由 Spring 默认 415 返回 + 框架默认 body，与项目其他 Result 响应体格式不一致。
+     * 现在统一返回 2113 + 标准 Result 体。
+     */
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public Result<Void> handleUnsupportedMediaType(HttpMediaTypeNotSupportedException e) {
+        String contentType = e.getContentType() != null ? e.getContentType().toString() : "(none)";
+        String msg = "不支持的 Content-Type: " + contentType + " (期望 application/json)";
+        log.warn("Unsupported media type: {}", contentType);
+        return Result.error(ResultCode.UNSUPPORTED_MEDIA_TYPE.getCode(), msg);
     }
 
     // ============ Bean Validation 异常 ============

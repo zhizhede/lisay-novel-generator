@@ -44,6 +44,17 @@ public enum ResultCode {
     DATA_ALREADY_EXISTS(2002, "数据已存在"),
     PASSWORD_NOT_MATCH(2003, "两次密码输入不一致"),
 
+    // 21xx 请求体格式错误细分（P3-now 2026-08-15 新增，对应 HTTP 400/415）
+    //   GlobalExceptionAdvice 会按 Jackson 子异常类型分发：
+    //   JsonParseException        → 2110
+    //   InvalidFormatException    → 2111（字段类型错）
+    //   MismatchedInputException  → 2112（字段格式错）
+    //   HttpMediaTypeNotSupported → 2113
+    JSON_SYNTAX_ERROR(2110, "JSON 语法错误"),
+    FIELD_TYPE_MISMATCH(2111, "字段类型错误"),
+    FIELD_FORMAT_INVALID(2112, "字段格式错误"),
+    UNSUPPORTED_MEDIA_TYPE(2113, "不支持的 Content-Type"),
+
     // 3xxx 系统
     INTERNAL_ERROR(3000, "服务器内部错误"),
     OPTIMISTIC_LOCK(3001, "数据已被其他用户修改，请重新加载后再试"),
