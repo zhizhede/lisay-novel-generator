@@ -196,5 +196,15 @@ pg_stat_tmp/
 # ---------- 调试 / 临时资产 ----------
 # 2026-08-09：调试期间隔离 token / curl / log / 临时脚本到 .tmp-dev/，不入仓
 .tmp-dev/
-# 后端启动错误流（与 *.log 配套，redirect 产生）
-spring-boot.log.err
+# 后端 / 前端启动错误流（PowerShell 2> file.err / start-app 残留）
+*.err
+# Playwright / 浏览器自动化截图（运行时产物）
+pw-shots/
+# scripts/ 下的 node_modules（误装依赖）
+scripts/node_modules/
+# 临时 Base64 编码残留（脚本调试产物）
+scripts/.b64_h.txt
+# 调试残留空脚本（待后续真用再启用）
+scripts/test-write-tool.ps1
+# 根目录零字节 / 临时文件（PowerShell 重定向异常残留）
+/0

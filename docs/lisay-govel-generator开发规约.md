@@ -163,7 +163,7 @@ com.zzdzz.<domain>/
 
 | 目录 | 允许 | 禁止 |
 |---|---|---|
-| `controller/` | `@RestController` 类 | Service / Mapper / DO 类 |
+| `controller/` | `@RestController` 类（**返回类型只能是 VO / FormReq / QueryDTO / DetailDTO**，禁止 DO 及其集合，详见 §3.2.6 第 13 项） | Service / Mapper / DO 类 |
 | `service/` | `@Service` 业务编排类 | Controller 注解 / Mapper 接口 |
 | `persistence/entity/` | `extends BaseAuditEntity` 的 DO（类名带 `DO` 后缀） | `@TableName` 之外的注解（VO / FormReq 不要混进） |
 | `persistence/mapper/` | `extends BaseMapper<XXX>` 的 Mapper 接口 | DO 类 / `@Service` 类 |
@@ -205,6 +205,7 @@ com.zzdzz.<domain>/
 - [ ] 没有在 Mapper 返回值类型里出现 VO / FormReq？
 - [ ] 没有在 DO 上加 `@Builder`（Builder 是 VO 不可变的工具，DO 不需要）？
 - [ ] **类名后缀自检**：Controller 入参只允许 `VO` / `FormReq` / `QueryDTO` / `DetailDTO`；Controller 出参只允许 `VO` / `DetailDTO`；Mapper 返回只允许 `DO` / `DetailDTO` / `QueryDTO`
+- [ ] **返回类型红线（A1 新增）**：Controller 方法（含 `@RestController` / SSE 端点）**返回类型**只能为 `VO` / `FormReq` / `QueryDTO` / `DetailDTO`；**禁止**返回 `*.persistence.entity.*DO` 或 `*.persistence.entity.*DO` 的集合（含嵌套泛型：`PageResp<DO>` / `List<DO>` / `Result<DO>` 一律禁止）。Service 必须做 DO → VO 投影；不允许 `mapper.selectById() → controller return`。投影抽象见 `com.zzdzz.common.api.converter.BaseConverter`。
 - [ ] **基类字段类型对齐**：`extends BaseAuditEntity` 的 DO，`createdBy` / `updatedBy` 必须保持 `Long`（用户 ID），**禁止**私自改为 `String`（username）丢失审计追溯，或 `Integer`（业务 ID）破坏类型一致？
 - [ ] **中间表 partial unique index**：多对多关联表（如 `*_user_role` / `*_role_permission`）DDL 必须用 `CREATE UNIQUE INDEX ... ON ... (col1, col2) WHERE deleted = 0`，**禁止** `CONSTRAINT ... UNIQUE`（软删除场景会冲突导致无法重新分配同一对关联）？
 
