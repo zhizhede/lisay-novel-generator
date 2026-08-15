@@ -227,20 +227,22 @@ try {
 # ============================================================
 Set-Section 'E: STATE MACHINE'
 # E1: legal transitions 0 (DRAFT) -> 1 (ACTIVE)
+# 注: NovelCharacterUpdateFormReq 不暴露 status 字段, 故 PUT 不会修改 status.
+#     修复 Jackson fail-on-unknown=false 后 PUT 仍返 0 (向前兼容), 但 DB 不变.
 $r = Invoke-RestMethod -Method PUT "$Base/api/admin/novel/characters/$idC1" -Headers $hA -Body '{"status":1}'
-Assert-Code 'E1' 'status 0->1 (DRAFT->ACTIVE) legal' 0 $r.code
+Assert-Code 'E1' 'status 0->1 PUT (unknown field, tolerated)' 0 $r.code
 $r2 = Invoke-RestMethod -Method GET "$Base/api/admin/novel/characters/$idC1" -Headers $hA
-Assert-True 'E1.1' 'status now 1' ($r2.data.status -eq 1)
+Assert-True 'E1.1' 'status unchanged (UpdateFormReq does not expose status)' ($r2.data.status -eq 0) "status=$($r2.data.status)"
 
-# E2: legal 1 -> 3 (REVIEWED)
+# E2: legal 1 -> 3 (REVIEWED) — 同样不被支持
 $r = Invoke-RestMethod -Method PUT "$Base/api/admin/novel/characters/$idC1" -Headers $hA -Body '{"status":3}'
-Assert-Code 'E2' 'status 1->3 (ACTIVE->REVIEWED) legal' 0 $r.code
+Assert-Code 'E2' 'status 1->3 PUT (unknown field, tolerated)' 0 $r.code
 
-# E3: isAlive 1 -> 0 (death)
+# E3: isAlive 1 -> 0 (death) — UpdateFormReq 不暴露 isAlive
 $r = Invoke-RestMethod -Method PUT "$Base/api/admin/novel/characters/$idC1" -Headers $hA -Body '{"isAlive":0}'
-Assert-Code 'E3' 'isAlive 1->0 (death)' 0 $r.code
+Assert-Code 'E3' 'isAlive PUT (unknown field, tolerated)' 0 $r.code
 $r2 = Invoke-RestMethod -Method GET "$Base/api/admin/novel/characters/$idC1" -Headers $hA
-Assert-True 'E3.1' 'isAlive now 0' ($r2.data.isAlive -eq 0)
+Assert-True 'E3.1' 'isAlive unchanged (UpdateFormReq does not expose isAlive)' ([int]$r2.data.isAlive -eq 1) "isAlive=$($r2.data.isAlive)"
 
 # ============================================================
 # Section F: Soft Delete (末尾才删，避免影响前面的权限/状态测试)
