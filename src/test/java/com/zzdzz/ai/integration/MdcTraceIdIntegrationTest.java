@@ -69,7 +69,7 @@ class MdcTraceIdIntegrationTest {
     @Test
     @DisplayName("单次 invoke 后：MDC 不残留 traceId/skillCode")
     void shouldCleanMdcAfterInvoke() {
-        assertThat(MDC.get(AiConstants.MDC_TRACE_ID)).isNull();
+        assertThat(MDC.get(AiConstants.MDC_KEY_TRACE_ID)).isNull();
 
         engine.invoke(SkillRequest.builder()
                 .skillCode("test.e2e")
@@ -77,7 +77,7 @@ class MdcTraceIdIntegrationTest {
                 .vars(Map.of())
                 .build());
 
-        assertThat(MDC.get(AiConstants.MDC_TRACE_ID))
+        assertThat(MDC.get(AiConstants.MDC_KEY_TRACE_ID))
                 .as("invoke 结束后 MDC.traceId 必须清理")
                 .isNull();
     }

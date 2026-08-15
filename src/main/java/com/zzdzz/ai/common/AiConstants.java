@@ -55,8 +55,14 @@ public final class AiConstants {
     public static final short MODEL_STATUS_ENABLED_NUMERIC = 1;
     public static final short MODEL_STATUS_DISABLED_NUMERIC = 0;
 
-    /** MDC traceId key（与项目其他模块的 logging.pattern 一致） */
-    public static final String MDC_TRACE_ID = "traceId";
+    /**
+     * MDC traceId key（与项目 logging.pattern.console / logging.pattern.file 里的 {@code %X{traceId}} 对齐）。
+     *
+     * <p>[P3-now 2026-08-15 重命名] 原 {@code MDC_TRACE_ID} 改名为 {@code MDC_KEY_TRACE_ID}，
+     * 消除 Java 常量名误导（常量名暗示全大写下划线，但实际值是 camelCase 字符串，与 SLF4J/logback 习惯相反）。
+     * <p>改名影响：所有引用点已同步重命名（SkillEngine / SkillInvokeController / TraceContext / 测试）。
+     */
+    public static final String MDC_KEY_TRACE_ID = "traceId";
 
     /** MDC skillCode key（SkillEngine 写入，便于日志串联） */
     public static final String MDC_SKILL_CODE = "skillCode";

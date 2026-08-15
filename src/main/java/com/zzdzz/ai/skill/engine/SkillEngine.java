@@ -85,7 +85,7 @@ public class SkillEngine {
         String traceId = (request.getTraceId() != null && !request.getTraceId().isBlank())
                 ? request.getTraceId()
                 : UUID.randomUUID().toString().replace("-", "").substring(0, 16);
-        MDC.put(AiConstants.MDC_TRACE_ID, traceId);
+        MDC.put(AiConstants.MDC_KEY_TRACE_ID, traceId);
 
         SkillResponse resp = null;
         boolean success = false;
@@ -105,7 +105,11 @@ public class SkillEngine {
             throw new BizException(ResultCode.AI_RUNTIME_UNEXPECTED,
                 AiModuleInfo.MODULE_NAME + " 异常: " + e.getMessage(), e);
         } finally {
-            MDC.remove(AiConstants.MDC_TRACE_ID);
+            // [Q3 重构 2026-08-15] 删除 MDC.remove(MDC_KEY_TRACE_ID)：
+            //   MDC 生命周期由入口 TraceFilter 用 try/finally 统一管理（早于 HandlerInterceptor 链）。
+            //   此处 MDC.remove 会"误伤"上游 TraceFilter / SkillInvokeController 注入的值，
+            //   导致 finally 后回到 Controller 的 Result.success/error 拿不到 traceId → 响应 body.traceId == null。
+            //   MDC_SKILL_CODE 是 SkillEngine 自己塞的（skillCode 上下文），仍由自己清理。
             MDC.remove(AiConstants.MDC_SKILL_CODE);
 
             // 审计（吞异常）- 即使失败也要写

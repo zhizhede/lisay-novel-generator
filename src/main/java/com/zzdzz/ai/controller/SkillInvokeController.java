@@ -50,13 +50,16 @@ public class SkillInvokeController extends BaseController {
         guard.check(req);
 
         // 2. traceId：MDC 优先（如有 upstream 网关注入），其次用户传，最后 Controller 生成
-        String traceId = MDC.get(AiConstants.MDC_TRACE_ID);
+        //    [Q3 重构 2026-08-15] 末尾的 MDC.put 移到 if 内：
+        //    - 上游 TraceFilter 已塞 MDC → if 分支不进入，不再重复 put（冗余且徒增 MDC 写）
+        //    - 上游没塞（单元测试 / 非 HTTP 调用）→ 进入 fallback 分支后才 put（traceId 在当前线程的唯一来源）
+        String traceId = MDC.get(AiConstants.MDC_KEY_TRACE_ID);
         if (traceId == null || traceId.isBlank()) {
             traceId = (req.getTraceId() != null && !req.getTraceId().isBlank())
                     ? req.getTraceId()
                     : UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+            MDC.put(AiConstants.MDC_KEY_TRACE_ID, traceId);
         }
-        MDC.put(AiConstants.MDC_TRACE_ID, traceId);
 
         // 3. 当前用户上下文（可能未登录 — 公开 Skill 容错）
         Long userId = safeGet(UserContext::getUserId);
