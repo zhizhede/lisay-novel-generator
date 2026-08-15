@@ -4,6 +4,39 @@
 
 ---
 
+## 0. 最高设计宗旨
+
+> **一句话**：开发阶段，admin 端与 client 端的权限要完全一致。
+
+### 0.1 适用范围
+
+- **"开发阶段"** 指：从项目立项到 V1 上线前的整个内测 / 联调 / 演示阶段。
+- **"权限一致"** 指：除 §0.3 列出的 2 项例外以外，**业务权限码、菜单 / 路由可见性、数据可见范围、接口拦截逻辑**两端共用同一套——admin 能调的接口 client 也能调，反之亦然；不存在 admin-only 或 client-only 的业务接口。
+- **目的**：避免在开发阶段被"两端权限不一致"反复阻塞联调、演示、问题复现；权限差异属于运营策略，不属于开发期应被前置验证的逻辑。
+
+### 0.2 硬约束（开发阶段必须遵守）
+
+- [ ] 业务接口按"两端都可调"设计，**禁止**出现 `@PreAuthorize("hasRole('ADMIN') and not hasRole('CLIENT')")` 这类提前收紧的限制
+- [ ] 菜单 / 路由按"两端都可访问"装配；前端 Layout 的菜单数据从同一份权限码列表过滤，不分前端各写一份
+- [ ] 数据可见性按"业务规则"判断（如"按 `project_id` 隔离"），**不**按"端"判断（开发阶段不区分"admin 看全部 / client 看自己"）
+- [ ] 权限码表（`sys_*_permission`）两端共用一张表，**禁止**拆 `sys_admin_permission` / `sys_client_permission`
+- [ ] PR 评审时，凡涉及"两端行为差异"的设计一律打回，要求改回"两端一致"
+
+### 0.3 例外（仅限 2 项）
+
+| # | 例外 | 原因 |
+|---|---|---|
+| 1 | 登录入口与 token 颁发 | admin / client 是两个不同的前台工程，各走各的登录页（`/admin/login` vs `/client/login`），session / JWT 颁发链路分两端 |
+| 2 | 账号体系本身（注册、找回密码、VIP、付费） | client 是面向 C 端的账号体系，admin 是面向内部运营的账号体系，业务语义本就不同 |
+
+> 除上述 2 项外，任何"两端权限差异"都属于违反本宗旨。
+
+### 0.4 上线后的策略
+
+V1 上线后，再按 admin / client 的真实业务边界拆权限码、加角色分级、做数据范围隔离（如 admin 全局可见 / client 仅看自己项目）。本规约**不**约束上线后的策略，但开发阶段任何"提前引入 admin / client 权限差异"的设计都属于违反本宗旨。
+
+---
+
 ## 1. 数据库表规范
 
 ### 1.1 通用 4 字段（每张业务表必含）
@@ -794,6 +827,9 @@ Refs: §3.5.6 迁移路径
 
 | 日期 | 修订 |
 |---|---|
+| 2026-08-14 | 新增 §0 最高设计宗旨：**开发阶段 admin 端与 client 端的权限要完全一致**（仅"登录入口 + token 颁发"与"账号体系本身" 2 项例外），业务权限码 / 菜单路由可见性 / 数据可见范围 / 接口拦截逻辑两端共用同一套；上线后再按业务边界拆权限码与角色分级 |
+| 2026-08-14 | 落地 §0：新增 `db/migrate/migrate-61-mirror-client-permissions-to-admin.sql`，镜像 50 个 client permission code（id 段 1901-1950）到 `sys_admin_permission`，并绑给 SUPER_ADMIN + ADMIN 两个 admin 角色（role_permission id 段 5000000+ 和 6000000+）；同步把该 SQL 加入 `run-all.ps1` FILES 列表。USER 角色（client 侧 id=1）已通过 init-81/110/120/130/140/145/355 全量绑定，无需再操作。**前端 router / API 文件 / @RequiresPermission 注解均不动**，仅靠后端权限集合镜像实现 admin ↔ client 接口互通 |
+| 2026-08-14 | 修正 §0 范围：`AuthInterceptor` 删除了 6 行端身份硬约束（`/api/admin/**` 仅 ADMIN 可调、`/api/client/**` 仅 CLIENT 可调），改为"只校验 token 是否有效，端身份解耦"；同步把 `/api/client/login` 加入 WHITE_LIST（修复 §0.3 例外 1 的前置依赖，client 登录入口独立白名单化）；E2E 验证 8/8 PASS：admin→client + client→admin 双向打通，无 token/bad token 边界拦截仍正常 |
 | 2026-07-25 | 初版：4 字段通用表规范 + SQL 文件规范 + Entity/VO/DTO 命名规范 |
 | 2026-07-25 | 新增 §3.5 `BaseAuditEntity` 公共字段基类规范：5 字段（create_time / update_time / deleted / created_by / updated_by）由基类承载，status 不进基类；同步 §1.2 增加 status 不进基类的硬约束 |
 | 2026-07-25 | §3.2 升级为强制目录结构（业务域优先）：新增业务域根包表 / 强制子包 / 跨域共享位置 / 互不替代红线 / 历史迁移矩阵 / PR 自检清单；新增 §3.6 复杂 DTO（QueryDTO + DetailDTO）|
