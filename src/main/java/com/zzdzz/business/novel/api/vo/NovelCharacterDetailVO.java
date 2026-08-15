@@ -36,4 +36,18 @@ public class NovelCharacterDetailVO {
      * <p>可能为 null（旧数据未填写 profile 字段时）。
      */
     CharacterProfile profile;
+
+    // ============================================================
+    // 审计字段（继承自 BaseAuditEntity，前端可显示 + 乐观锁冲突用）
+    // ============================================================
+    Long createdBy;
+    Long updatedBy;
+    java.time.OffsetDateTime createTime;
+    java.time.OffsetDateTime updateTime;
+    /**
+     * 乐观锁版本号（BaseAuditEntity.version）。
+     * 前端做冲突提示用 —— UPDATE 携带 version=0 时如果 DB 中已>0 会被 MyBatis-Plus
+     * OptimisticLockerInnerInterceptor 自动拦截并抛 {@code OPTIMISTIC_LOCK(3001)}。
+     */
+    Integer version;
 }

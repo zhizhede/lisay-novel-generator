@@ -11,9 +11,13 @@ import com.zzdzz.business.novel.api.form.NovelCharacterCreateFormReq;
 import com.zzdzz.business.novel.api.form.NovelCharacterUpdateFormReq;
 import com.zzdzz.business.novel.api.vo.NovelCharacterDetailVO;
 import com.zzdzz.business.novel.api.vo.NovelCharacterListVO;
+import com.zzdzz.business.novel.audit.AuditEvent;
+import com.zzdzz.business.novel.audit.EntityType;
 import com.zzdzz.business.novel.common.CharacterProfileValidator;
+import com.zzdzz.business.novel.common.NovelConstants;
 import com.zzdzz.business.novel.persistence.entity.NovelCharacterDO;
 import com.zzdzz.business.novel.persistence.mapper.NovelCharacterMapper;
+import com.zzdzz.business.novel.persistence.mapper.NovelProjectMapper;
 import com.zzdzz.business.novel.service.converter.NovelCharacterDetailConverter;
 import com.zzdzz.business.novel.service.converter.NovelCharacterListConverter;
 import com.zzdzz.common.api.vo.PageResp;
@@ -45,6 +49,7 @@ import java.util.stream.Collectors;
 public class NovelCharacterService {
 
     private final NovelCharacterMapper characterMapper;
+    private final NovelProjectMapper projectMapper;
     private final NovelCharacterListConverter listConverter;       // A1 配套（P4 §3.6 修复）
     private final NovelCharacterDetailConverter detailConverter;   // A1 配套（P4 §3.6 修复）
     private final ObjectMapper objectMapper;
@@ -108,7 +113,21 @@ public class NovelCharacterService {
      * 创建角色（含 4 层结构校验）。
      */
     @Transactional
+    @AuditEvent(
+        eventType = NovelConstants.EVENT_CHARACTER_CREATED,
+        entityType = EntityType.NOVEL_CHARACTER,
+        entityIdSpel = "#result",
+        projectIdSpel = "#form.projectId",
+        remark = "'创建角色: ' + #form.name"
+    )
     public Long create(NovelCharacterCreateFormReq form) {
+        // FK 完整性校验：projectId 必须指向已存在的、未软删的 project
+        // (对照 NovelOutlineService.create() 实现,  原 CharacterService 缺失此校验会导致孤儿行)
+        if (form.getProjectId() != null
+                && projectMapper.selectById(form.getProjectId()) == null) {
+            throw new BizException(ResultCode.NOVEL_PROJECT_NOT_FOUND,
+                    "projectId=" + form.getProjectId() + " not found");
+        }
         NovelCharacterDO entity = new NovelCharacterDO();
         BeanUtils.copyProperties(form, entity);
         if (form.getProjectId() != null) { entity.setProjectId(form.getProjectId()); }
@@ -129,10 +148,23 @@ public class NovelCharacterService {
      * 更新角色（含 4 层结构校验）。
      */
     @Transactional
+    @AuditEvent(
+        eventType = NovelConstants.EVENT_CHARACTER_UPDATED,
+        entityType = EntityType.NOVEL_CHARACTER,
+        entityIdSpel = "#id",
+        projectIdSpel = "#entity.projectId",
+        remark = "'更新角色 id=' + #id"
+    )
     public void update(Long id, NovelCharacterUpdateFormReq form) {
         NovelCharacterDO entity = characterMapper.selectById(id);
         if (entity == null) {
             throw new BizException(ResultCode.NOVEL_CHARACTER_NOT_FOUND);
+        }
+        // FK 完整性校验：DB 中 entity.projectId 必须指向已存在的 project
+        if (entity.getProjectId() != null
+                && projectMapper.selectById(entity.getProjectId()) == null) {
+            throw new BizException(ResultCode.NOVEL_PROJECT_NOT_FOUND,
+                    "orphan character id=" + id + " projectId=" + entity.getProjectId() + " missing");
         }
         BeanUtils.copyProperties(form, entity, "id");
         if (form.getProfile() != null) {
@@ -146,6 +178,13 @@ public class NovelCharacterService {
      * 删除角色（软删除）。
      */
     @Transactional
+    @AuditEvent(
+        eventType = NovelConstants.EVENT_CHARACTER_DELETED,
+        entityType = EntityType.NOVEL_CHARACTER,
+        entityIdSpel = "#id",
+        projectIdSpel = "#entity.projectId",
+        remark = "'软删除角色 id=' + #id"
+    )
     public void delete(Long id) {
         NovelCharacterDO entity = characterMapper.selectById(id);
         if (entity == null) {

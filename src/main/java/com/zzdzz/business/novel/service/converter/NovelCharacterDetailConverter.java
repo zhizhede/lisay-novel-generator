@@ -9,7 +9,8 @@ import org.springframework.stereotype.Component;
  * 角色档案详情 DO → VO 投影器。
  *
  * <p>详情 VO 包含所有业务字段（含 description / appearance / personalityTraits 等），
- * 忽略字段：deleted / version / createdBy / updatedBy（audit 元数据不进 VO）。
+ * 忽略字段：deleted（软删标记不外露）；
+ * 审计字段（createdBy/updatedBy/createTime/updateTime/version）现在暴露给前端做审计展示 + 乐观锁冲突提示。
  *
  * @author novel-generator
  * @since P4 (2026-08-15)
@@ -24,6 +25,6 @@ public class NovelCharacterDetailConverter extends BaseConverter<NovelCharacterD
 
     @Override
     protected String[] ignoredFields() {
-        return new String[]{"deleted", "version"};
+        return new String[]{"deleted"};
     }
 }
