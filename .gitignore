@@ -198,3 +198,34 @@ pg_stat_tmp/
 .tmp-dev/
 # 后端启动错误流（与 *.log 配套，redirect 产生）
 spring-boot.log.err
+
+# ---------- 2026-08-15 P3 Day 2：补未覆盖的调试产物 ----------
+# 根目录误操作空文件（>0 重定向遗留）
+/0
+# Spring Boot 启动错误流变体（不带 .log. 前缀）
+/spring-boot.err
+/boot.err
+/boot2.err
+/boot3.err
+# Vite dev server 错误流重定向产物
+generator-client-ui/vite-dev.log.err
+generator-admin-ui/vite-dev.log.err
+# Playwright E2E 截图证据目录（每跑一次生成 30+ 张，本地调试用）
+pw-shots/
+# E2E 调试时保存的登录响应（含 JWT accessToken/refreshToken/userId —— 敏感凭证不入仓）
+scripts/login.json
+
+# scripts/reports/ 整目录兜底（防止未来 .verify-*.md/.out 命名变种漏匹配）
+scripts/reports/
+
+# 临时 token / refresh token 文件（调试流程遗留，admin-new.tok / client-new.tok / *.refresh 等）
+*.refresh
+admin-*.tok
+client-*.tok
+test1-*.tok
+*-new.tok
+*-new.refresh
+
+# Spring Boot jar 解压产物（误操作 jar -xf 产生）
+/BOOT-INF/
+/META-INF/
