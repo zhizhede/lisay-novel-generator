@@ -164,6 +164,9 @@ scripts/reports/.verify-*.out
 scripts/.compile*.out
 scripts/.novel-boot.log
 scripts/.novel-boot-stdout.out
+# Maven spring-boot:run 启动日志 (临时 mvn 输出,非最终产物)
+boot*.out
+boot*.err
 scripts/.pserr.log
 # verify-p3-llm.ps1 真实 Provider/Model 配置（含 apiKey）和动态生成的 seed SQL（gitignored）
 scripts/.verify-p3-llm-config.json
