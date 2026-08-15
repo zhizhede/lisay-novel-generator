@@ -193,11 +193,23 @@ public abstract class AbstractGenerationService<E extends BaseAuditEntity, REQ, 
         try {
             handleSuccess(entity, skillResp);
             setGeneratedStatus(entity);
+            // P0 关键修复 (2026-08-14): updateEntity 抛 OptimisticLockerException
+            // 时不要走 recordFailure 二次写入（会导致 status=2 + errorMessage=失败 这种不一致状态）。
+            // updateEntity 自己 try/catch 区分异常类型。
             updateEntity(entity);
             log.info("[生成成功] skill={} entityId={} outputChars={}",
                     getSkillCode(), entity.getId(),
                     skillResp.getContent() == null ? 0 : skillResp.getContent().length());
             return buildResponse(entity, skillResp);
+        } catch (com.baomidou.mybatisplus.core.exceptions.MybatisPlusException optimisticEx) {
+            // 乐观锁冲突：status 已写成功但 version 不匹配。
+            // 不能走 recordFailure 二次 setFailedStatus（会再失败留下脏数据），
+            // 直接抛出原异常 + 详细日志，让上层重试或人工介入。
+            log.error("[乐观锁冲突] skill={} entityId={} 当前 entity.version={}",
+                    getSkillCode(), entity.getId(), entity.getVersion(), optimisticEx);
+            throw new BizException(ResultCode.INTERNAL_ERROR,
+                    "AI 生成成功但写入冲突（乐观锁冲突），请重试: " + optimisticEx.getMessage(),
+                    optimisticEx);
         } catch (Exception e) {
             // handleSuccess 出错（如 JSON 解析、字段超长）
             log.error("[后处理异常] skill={} entityId={}", getSkillCode(), entity.getId(), e);

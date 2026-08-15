@@ -54,11 +54,13 @@ $FILES = @(
     'init/init-110-novel-permissions.sql',
     'init/init-130-novel-crud-permissions.sql',
     'init/init-140-client-generation-permissions.sql',
+    'init/init-145-my-chapter-outline-crud-permissions.sql',
     'init/init-355-parser-permissions.sql',
     'seed/seed-10-provider.sql',
     'seed/seed-20-model.sql',
     'migrate/migrate-10-soft-delete.sql',
-    'migrate/migrate-30-add-version-column.sql'
+    'migrate/migrate-30-add-version-column.sql',
+    'migrate/migrate-61-mirror-client-permissions-to-admin.sql'
 )
 $sep = '=' * 70
 [System.IO.File]::WriteAllText($LOG, $sep + "`n" + 'Run-All DB Init (docker exec psql)' + "`n")

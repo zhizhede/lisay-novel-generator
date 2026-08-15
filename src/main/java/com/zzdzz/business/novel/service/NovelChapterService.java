@@ -5,6 +5,7 @@ import com.zzdzz.business.novel.api.form.NovelChapterCreateFormReq;
 import com.zzdzz.business.novel.api.form.NovelChapterUpdateFormReq;
 import com.zzdzz.business.novel.api.vo.NovelChapterDetailVO;
 import com.zzdzz.business.novel.api.vo.NovelChapterListVO;
+import com.zzdzz.business.novel.common.NovelConstants;
 import com.zzdzz.business.novel.persistence.entity.NovelChapterDO;
 import com.zzdzz.business.novel.persistence.entity.NovelChapterVersionDO;
 import com.zzdzz.business.novel.persistence.mapper.NovelChapterMapper;
@@ -18,6 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -140,6 +142,76 @@ public class NovelChapterService {
             throw new BizException(ResultCode.INTERNAL_ERROR, "更新失败（可能版本冲突或已删除）");
         }
         log.info("client update chapter id={} status={}", id, e.getStatus());
+    }
+
+    /**
+     * 发布章节：status 2（已生成） / 3（已校对）→ 4（已发布）。
+     *
+     * <p>P0 端到端主链路 (2026-08-14) 补：原 Service 仅允许 update 写 status=0/3，
+     * 4=已发布 必须走版本快照接口（"V2 阶段补"），导致状态机 3→4 闭环缺失。
+     * 这里补 {@code publish(Long id, Long operatorUserId)} 方法（V1 简化版：直接在 chapter 表 status=4，
+     * current_version_id 已指向最新版本即可视为已发布快照），供 P0 端到端冒烟测试使用。
+     *
+     * <p>硬约束：
+     * <ul>
+     *   <li>必须 status=2 或 3 才能发布，其他状态非法流转</li>
+     *   <li>必须 operatorUserId == createdBy（资源归属校验），否则 6309 拒访问</li>
+     *   <li>乐观锁 @Version 自动校验，冲突时 affected=0 抛 INTERNAL_ERROR</li>
+     * </ul>
+     *
+     * @param id 章节 ID
+     * @param operatorUserId 当前操作人 userId（来自 AuthInterceptor 解析 JWT）
+     * @throws BizException 6201 非法状态流转 / 6004 章节不存在 / 6309 非本人资源
+     */
+    @Transactional
+    public void publish(Long id, Long operatorUserId) {
+        NovelChapterDO e = loadOrThrow(id);
+        if (operatorUserId == null || !operatorUserId.equals(e.getCreatedBy())) {
+            throw new BizException(ResultCode.NOVEL_CHAPTER_ACCESS_DENIED,
+                "无权发布他人的章节（创建人=" + e.getCreatedBy() + "）");
+        }
+        Short cur = e.getStatus();
+        Set<Short> allowed = Set.of(
+            NovelConstants.STATUS_GENERATED,
+            NovelConstants.STATUS_PROOFREAD
+        );
+        if (cur == null || !allowed.contains(cur)) {
+            throw new BizException(ResultCode.NOVEL_INVALID_STATUS_TRANSITION,
+                "仅允许已生成(2) / 已校对(3) 章节发布，当前 status=" + cur);
+        }
+        e.setStatus(NovelConstants.STATUS_PUBLISHED);
+        e.setErrorMessage(null); // 发布时清掉历史失败信息
+        int affected = chapterMapper.updateById(e);
+        if (affected == 0) {
+            throw new BizException(ResultCode.INTERNAL_ERROR,
+                "发布失败（可能乐观锁冲突或已删除）");
+        }
+        log.info("client publish chapter id={} prevStatus={} operator={}", id, cur, operatorUserId);
+    }
+
+    /**
+     * 取消发布：status 4（已发布）→ 3（已校对）。
+     *
+     * <p>P0 端到端主链路 (2026-08-14) 补：与 publish 对称的反向操作，用于纠错回滚。
+     */
+    @Transactional
+    public void unpublish(Long id, Long operatorUserId) {
+        NovelChapterDO e = loadOrThrow(id);
+        if (operatorUserId == null || !operatorUserId.equals(e.getCreatedBy())) {
+            throw new BizException(ResultCode.NOVEL_CHAPTER_ACCESS_DENIED,
+                "无权取消他人的章节（创建人=" + e.getCreatedBy() + "）");
+        }
+        if (e.getStatus() == null || e.getStatus() != NovelConstants.STATUS_PUBLISHED) {
+            throw new BizException(ResultCode.NOVEL_INVALID_STATUS_TRANSITION,
+                "仅允许已发布(4) 章节取消发布，当前 status=" + e.getStatus());
+        }
+        e.setStatus(NovelConstants.STATUS_PROOFREAD);
+        int affected = chapterMapper.updateById(e);
+        if (affected == 0) {
+            throw new BizException(ResultCode.INTERNAL_ERROR,
+                "取消发布失败（可能乐观锁冲突或已删除）");
+        }
+        log.info("client unpublish chapter id={} operator={}", id, operatorUserId);
     }
 
     @Transactional

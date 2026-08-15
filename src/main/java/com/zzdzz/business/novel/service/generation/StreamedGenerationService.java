@@ -399,6 +399,9 @@ public class StreamedGenerationService {
         chapter.setStatus((short) 2);
         chapter.setCurrentVersionTag(version.getVersionTag());
         chapter.setContent(fullContent);
+        // P0 关键修复 (2026-08-14): 流式生成成功时清空历史 errorMessage，
+        // 避免 status=2 但 errorMessage='章节生成失败' 的脏数据状态。
+        chapter.setErrorMessage("");
         chapterMapper.updateById(chapter);
         return version.getId();
     }

@@ -20,20 +20,21 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * 认证拦截器：解析 JWT + 校验端权限 + Token 缓存命中走旁路。
+ * 认证拦截器：解析 JWT + Token 缓存命中走旁路。
  *
- * <p><b>URL 前缀 → userType 强制约束</b>：
+ * <p><b>URL 前缀与 userType 解耦（依据 docs/lisay-govel-generator开发规约.md §0 最高设计宗旨）</b>：
  * <ul>
- *   <li>/api/admin/** → userType=ADMIN</li>
- *   <li>/api/client/** → userType=CLIENT</li>
+ *   <li>/api/admin/** 与 /api/client/** 不再以 userType 强制约束访问端身份</li>
+ *   <li>admin 端用户可调任何 /api/client/* 接口（前提：权限码绑定，{@code PermissionAspect} 校验）</li>
+ *   <li>client 端用户也可调任何 /api/admin/* 接口（同上）</li>
+ *   <li>数据可见性按业务规则隔离（{@code DataScopeAspect}），不按端过滤</li>
  * </ul>
- * 跨端访问会被拒（FORBIDDEN）。
  *
  * <p><b>Token 验证优先级（Cache-Aside 模式）</b>：
  * <ol>
  *   <li><b>Redis 缓存命中</b>：直接用缓存中的 userId / username / userType / roles
  *       —— 跳过 JWT 验签，也跳过 DB 查询，O(1) Redis 命中即放行</li>
- *   <li><b>缓存未命中 → 走 JWT 验签</b>：验签通过后<b>回填缓存</b>，并按端权限校验</li>
+ *   <li><b>缓存未命中 → 走 JWT 验签</b>：验签通过后<b>回填缓存</b></li>
  *   <li><b>两者都失败</b>：抛 UNAUTHORIZED</li>
  * </ol>
  *
@@ -67,7 +68,8 @@ public class AuthInterceptor implements HandlerInterceptor {
             // admin 端
             "/api/admin/login",
             "/api/admin/health",
-            // client 端
+            // client 端（依据 §0.3 例外 1：登录入口与 token 颁发两端各自独立）
+            "/api/client/login",
             "/api/client/health",
             // 公钥（前端拿 RSA 公钥，无需登录）
             "/api/public/password-config"
@@ -91,13 +93,7 @@ public class AuthInterceptor implements HandlerInterceptor {
         Optional<TokenCacheEntry> cached = tokenCacheService.get(token);
         if (cached.isPresent()) {
             TokenCacheEntry entry = cached.get();
-            // 端权限校验：缓存里的 userType 同样要符合 URL 前缀
-            if (path.startsWith("/api/admin/") && !UserContext.TYPE_ADMIN.equals(entry.getUserType())) {
-                throw new BizException(ResultCode.FORBIDDEN, "需要管理员权限");
-            }
-            if (path.startsWith("/api/client/") && !UserContext.TYPE_CLIENT.equals(entry.getUserType())) {
-                throw new BizException(ResultCode.FORBIDDEN, "需要客户端登录");
-            }
+            // §0：URL 前缀与 userType 解耦，不再按端过滤
             UserContext.set(entry.getUserId(), entry.getUsername(), entry.getUserType(), entry.getRoles());
             log.debug("Auth pass [CACHE HIT]: userId={}, userType={}, path={}",
                     entry.getUserId(), entry.getUserType(), path);
@@ -111,13 +107,7 @@ public class AuthInterceptor implements HandlerInterceptor {
         String userType = claims.get("userType", String.class);
         List<String> roles = jwtUtil.parseRoles(claims);
 
-        // 端权限校验：缓存里的 userType 同样要符合 URL 前缀
-        if (path.startsWith("/api/admin/") && !UserContext.TYPE_ADMIN.equals(userType)) {
-            throw new BizException(ResultCode.FORBIDDEN, "需要管理员权限");
-        }
-        if (path.startsWith("/api/client/") && !UserContext.TYPE_CLIENT.equals(userType)) {
-            throw new BizException(ResultCode.FORBIDDEN, "需要客户端登录");
-        }
+        // §0：URL 前缀与 userType 解耦，不再按端过滤
 
         // ============ 3) JWT 验签通过 → 回填缓存 ============
         tokenCacheService.putOnIssue(token, userId, username, userType, roles,

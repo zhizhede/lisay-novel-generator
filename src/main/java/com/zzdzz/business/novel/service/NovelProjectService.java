@@ -89,13 +89,38 @@ public class NovelProjectService {
     }
 
     /**
-     * 更新项目。
+     * 更新项目（含状态机校验）。
+     *
+     * <p>P2 Day 1 补（2026-08-13）：之前完全没做状态机，导致 shouldRejectInvalidStatusTransition 失败。
+     * 状态机：
+     * <pre>
+     *   0=草稿 → 1=生成中 → 2=已生成 → 3=已校对 → 4=已发布
+     *                    ↓
+     *                    5=生成失败
+     * </pre>
      */
     @Transactional
     public void update(Long id, NovelProjectUpdateFormReq form) {
         NovelProjectDO entity = projectMapper.selectById(id);
         if (entity == null) {
             throw new BizException(ResultCode.NOVEL_PROJECT_NOT_FOUND);
+        }
+        // 状态机校验（与 NovelOutlineService / NovelChapterService / NovelChapterOutlineService 一致）
+        if (form.getStatus() != null && !form.getStatus().equals(entity.getStatus())) {
+            Short from = entity.getStatus() == null ? (short) 0 : entity.getStatus();
+            Short to = form.getStatus();
+            java.util.Set<Short> allowed = java.util.Map.of(
+                (short) 0, java.util.Set.of((short) 0, (short) 1),
+                (short) 1, java.util.Set.of((short) 1, (short) 2, (short) 5),
+                (short) 2, java.util.Set.of((short) 2, (short) 3),
+                (short) 3, java.util.Set.of((short) 3, (short) 4),
+                (short) 4, java.util.Set.of((short) 4),
+                (short) 5, java.util.Set.of((short) 5, (short) 0)
+            ).getOrDefault(from, java.util.Set.of());
+            if (!allowed.contains(to)) {
+                throw new BizException(ResultCode.NOVEL_INVALID_STATUS_TRANSITION,
+                    "项目状态不允许从 " + from + " 跳转到 " + to + " (允许: " + allowed + ")");
+            }
         }
         BeanUtils.copyProperties(form, entity, "id");
         projectMapper.updateById(entity);

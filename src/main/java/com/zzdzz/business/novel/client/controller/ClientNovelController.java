@@ -134,14 +134,9 @@ public class ClientNovelController {
     }
 
     // ───── 我的细纲 ─────
-
-    @GetMapping("/my-chapter-outlines")
-    @RequiresPermission("novel:my-chapter-outline:list")
-    public Result<PageResp<NovelChapterOutlineDO>> myChapterOutlines(
-            @RequestParam(defaultValue = "1") Long current,
-            @RequestParam(defaultValue = "20") Long size) {
-        return Result.success(listByCreator(current, size, chapterOutlineMapper));
-    }
+    // list / get / create / update / delete 已迁出至 ClientNovelChapterOutlineController（P2 Day 1）
+    // 原因：之前没有 CRUD 端点，一键 AI 生成向导用 oid 占位导致 RAG 静默丢字段。
+    // 这里只保留流式生成 / 续传端点。
 
     @PostMapping("/my-chapter-outlines/generate-stream")
     @RequiresPermission("novel:my-chapter-outline:generate")
@@ -369,6 +364,36 @@ public class ClientNovelController {
         return Result.success();
     }
 
+    /**
+     * P0 端到端主链路 (2026-08-14) 补：发布我的章节，状态 2/3 → 4。
+     *
+     * <p>权限校验由 Service 层做（created_by 校验），不在 Controller 重复查 DB，
+     * 避免被 auth 级拦截器误判 userId。Service 会同时校验：
+     * <ul>
+     *   <li>章节是否存在（不存在 → 6004）</li>
+     *   <li>当前 userId 是否 == createdBy（否 → 6309）</li>
+     *   <li>当前 status 是否合法（否 → 6201）</li>
+     * </ul>
+     */
+    @PostMapping("/my-chapters/{id}/publish")
+    @RequiresPermission("novel:my-chapter:publish")
+    public Result<Void> publishMyChapter(@PathVariable Long id) {
+        Long userId = requireUserId();
+        novelChapterService.publish(id, userId);
+        return Result.success();
+    }
+
+    /**
+     * P0 端到端主链路 (2026-08-14) 补：取消发布我的章节，状态 4 → 3。
+     */
+    @PostMapping("/my-chapters/{id}/unpublish")
+    @RequiresPermission("novel:my-chapter:publish")
+    public Result<Void> unpublishMyChapter(@PathVariable Long id) {
+        Long userId = requireUserId();
+        novelChapterService.unpublish(id, userId);
+        return Result.success();
+    }
+
     @DeleteMapping("/my-chapters/{id}")
     @RequiresPermission("novel:my-chapter:delete")
     public Result<Void> deleteMyChapter(@PathVariable Long id) {
@@ -438,8 +463,10 @@ public class ClientNovelController {
             throw new BizException(notFound, entityName + "不存在或已删除");
         }
         Long userId = UserContext.getUserId();
-        if (userId == null || !userId.toString().equals(entity.getCreatedBy())) {
-            throw new BizException(accessDenied, "无权操作他人的" + entityName);
+        // P0 修复 (2026-08-14): userId.toString().equals(Long) 永远 false（类型不匹配），
+        // 之前所有 GET/PUT/DELETE 都被误判 6309。改用 Long.equals(Long)。
+        if (userId == null || !userId.equals(entity.getCreatedBy())) {
+            throw new BizException(accessDenied, "无权操作他人的" + entityName + "（当前 userId=" + userId + " 创建人=" + entity.getCreatedBy() + "）");
         }
     }
 }

@@ -98,12 +98,30 @@ public class SkillEngine {
         } catch (BizException be) {
             failureCode = be.getCode();
             failureMessage = be.getMessage();
-            throw be;
+            // 兼容 Day 0 测试契约：业务内部已知错误返回 SkillResponse(success=false)，
+            // 不抛异常（避免调用方必须 try/catch；调用方只看 success 即可）。
+            return SkillResponse.builder()
+                .success(false)
+                .errorCode(be.getCode())
+                .errorMessage(truncate(be.getMessage(), 500))
+                .skillCode(request.getSkillCode())
+                .latencyMillis(System.currentTimeMillis() - started)
+                .invokedAt(OffsetDateTime.now())
+                .traceId(traceId)
+                .build();
         } catch (Exception e) {
             failureCode = ResultCode.AI_RUNTIME_UNEXPECTED.getCode();
             failureMessage = e.getMessage();
-            throw new BizException(ResultCode.AI_RUNTIME_UNEXPECTED,
-                AiModuleInfo.MODULE_NAME + " 异常: " + e.getMessage(), e);
+            // 同上：未知异常也返回 SkillResponse(success=false) 而非抛异常。
+            return SkillResponse.builder()
+                .success(false)
+                .errorCode(failureCode)
+                .errorMessage(truncate(AiModuleInfo.MODULE_NAME + " 异常: " + failureMessage, 500))
+                .skillCode(request.getSkillCode())
+                .latencyMillis(System.currentTimeMillis() - started)
+                .invokedAt(OffsetDateTime.now())
+                .traceId(traceId)
+                .build();
         } finally {
             MDC.remove(AiConstants.MDC_TRACE_ID);
             MDC.remove(AiConstants.MDC_SKILL_CODE);
