@@ -220,7 +220,11 @@ public enum ResultCode {
 
     // 67xx 导出业务（P3-now 2026-07-31 新增，详见 NovelExportService）
     NOVEL_EXPORT_FORMAT_INVALID(6701, "导出格式无效（仅支持 txt / md）"),
-    NOVEL_EXPORT_NO_CHAPTERS(6702, "项目无符合导出条件的章节（请检查 status / currentVersionId）");
+    NOVEL_EXPORT_NO_CHAPTERS(6702, "项目无符合导出条件的章节（请检查 status / currentVersionId）"),
+
+    // ==================== 66xx 业务校验（P4 新增）====================
+    // 67xx 段位已用（导出），66xx 段位预留为通用校验
+    NOVEL_REVIEW_INSTRUCTION_INVALID(6610, "审核指令参数非法（如 MERGE 少于 2 章 / SPLIT 多于 1 章）");
 
     private final int code;
     private final String message;

@@ -69,7 +69,8 @@ public class DefaultChapterReviewService implements ChapterReviewService {
     @Override
     public String submitInstruction(long jobId, ChapterInstruction instruction) {
         if (instruction == null || instruction.getType() == null) {
-            throw new IllegalArgumentException("指令类型不能为空");
+            throw new com.zzdzz.common.exception.BizException(
+                com.zzdzz.common.result.ResultCode.NOVEL_REVIEW_INSTRUCTION_INVALID, "指令类型不能为空");
         }
         log.info("[Review] jobId={} 提交指令: type={} chapterIds={} newTitle={}",
                 jobId, instruction.getType(), instruction.getChapterIds(), instruction.getNewTitle());
@@ -110,7 +111,8 @@ public class DefaultChapterReviewService implements ChapterReviewService {
             case DELETE:
                 return applyDelete(jobId, chapterIds);
             default:
-                throw new IllegalArgumentException("未知指令类型: " + type);
+                throw new com.zzdzz.common.exception.BizException(
+                com.zzdzz.common.result.ResultCode.NOVEL_REVIEW_INSTRUCTION_INVALID, "未知指令类型: " + type);
         }
     }
 
@@ -139,11 +141,14 @@ public class DefaultChapterReviewService implements ChapterReviewService {
      */
     String applyMerge(long jobId, List<Long> chapterIds, String newTitle) {
         if (chapterIds.size() < 2) {
-            throw new IllegalArgumentException("MERGE 至少需要 2 个章节，当前: " + chapterIds.size());
+            throw new com.zzdzz.common.exception.BizException(
+                com.zzdzz.common.result.ResultCode.NOVEL_REVIEW_INSTRUCTION_INVALID,
+                "MERGE 至少需要 2 个章节，当前: " + chapterIds.size());
         }
         List<NovelParseChapterDO> chapters = new ArrayList<>(chapterMapper.selectBatchIds(chapterIds));
         if (chapters.size() != chapterIds.size()) {
-            throw new IllegalArgumentException("部分章节不存在: " + chapterIds);
+            throw new com.zzdzz.common.exception.BizException(
+                com.zzdzz.common.result.ResultCode.NOVEL_REVIEW_INSTRUCTION_INVALID, "部分章节不存在: " + chapterIds);
         }
         // 按 chapterIndex 排序
         chapters.sort((a, b) -> {
@@ -202,19 +207,23 @@ public class DefaultChapterReviewService implements ChapterReviewService {
      */
     String applySplit(long jobId, List<Long> chapterIds, String splitPoint, String newTitle) {
         if (chapterIds.size() != 1) {
-            throw new IllegalArgumentException("SPLIT 只能对 1 个章节操作，当前: " + chapterIds.size());
+            throw new com.zzdzz.common.exception.BizException(
+                com.zzdzz.common.result.ResultCode.NOVEL_REVIEW_INSTRUCTION_INVALID, "SPLIT 只能对 1 个章节操作，当前: " + chapterIds.size());
         }
         if (splitPoint == null || splitPoint.isBlank()) {
-            throw new IllegalArgumentException("SPLIT 必须指定 splitPoint");
+            throw new com.zzdzz.common.exception.BizException(
+                com.zzdzz.common.result.ResultCode.NOVEL_REVIEW_INSTRUCTION_INVALID, "SPLIT 必须指定 splitPoint");
         }
         NovelParseChapterDO chapter = chapterMapper.selectById(chapterIds.get(0));
         if (chapter == null) {
-            throw new IllegalArgumentException("章节不存在: " + chapterIds.get(0));
+            throw new com.zzdzz.common.exception.BizException(
+                com.zzdzz.common.result.ResultCode.NOVEL_REVIEW_INSTRUCTION_INVALID, "章节不存在: " + chapterIds.get(0));
         }
         String content = chapter.getChapterContent();
         int idx = content.indexOf(splitPoint);
         if (idx < 0) {
-            throw new IllegalArgumentException("splitPoint 在章节正文中未找到: " + splitPoint);
+            throw new com.zzdzz.common.exception.BizException(
+                com.zzdzz.common.result.ResultCode.NOVEL_REVIEW_INSTRUCTION_INVALID, "splitPoint 在章节正文中未找到: " + splitPoint);
         }
         String firstHalf = content.substring(0, idx);
         String secondHalf = content.substring(idx);
@@ -255,10 +264,12 @@ public class DefaultChapterReviewService implements ChapterReviewService {
      */
     String applyRename(long jobId, List<Long> chapterIds, String newTitle) {
         if (chapterIds.size() != 1) {
-            throw new IllegalArgumentException("RENAME 只能对 1 个章节操作");
+            throw new com.zzdzz.common.exception.BizException(
+                com.zzdzz.common.result.ResultCode.NOVEL_REVIEW_INSTRUCTION_INVALID, "RENAME 只能对 1 个章节操作");
         }
         if (newTitle == null || newTitle.isBlank()) {
-            throw new IllegalArgumentException("RENAME 必须指定 newTitle");
+            throw new com.zzdzz.common.exception.BizException(
+                com.zzdzz.common.result.ResultCode.NOVEL_REVIEW_INSTRUCTION_INVALID, "RENAME 必须指定 newTitle");
         }
         NovelParseChapterDO update = new NovelParseChapterDO();
         update.setId(chapterIds.get(0));
@@ -276,7 +287,8 @@ public class DefaultChapterReviewService implements ChapterReviewService {
      */
     String applyDelete(long jobId, List<Long> chapterIds) {
         if (chapterIds.isEmpty()) {
-            throw new IllegalArgumentException("DELETE 至少需要 1 个章节");
+            throw new com.zzdzz.common.exception.BizException(
+                com.zzdzz.common.result.ResultCode.NOVEL_REVIEW_INSTRUCTION_INVALID, "DELETE 至少需要 1 个章节");
         }
         chapterMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<NovelParseChapterDO>()
                 .eq("job_id", jobId)

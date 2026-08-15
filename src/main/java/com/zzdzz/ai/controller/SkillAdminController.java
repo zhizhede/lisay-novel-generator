@@ -1,8 +1,9 @@
 package com.zzdzz.ai.controller;
 
+import com.zzdzz.ai.api.form.AiSkillDefinitionUpdateFormReq;
+import com.zzdzz.ai.api.vo.AiSkillDefinitionVO;
+import com.zzdzz.ai.api.vo.AuditLogVO;
 import com.zzdzz.ai.common.AiModuleInfo;
-import com.zzdzz.ai.persistence.entity.AiSkillDefinitionDO;
-import com.zzdzz.ai.persistence.entity.AuditLogDO;
 import com.zzdzz.ai.service.AiSkillDefinitionService;
 import com.zzdzz.ai.service.AuditLogService;
 import com.zzdzz.ai.skill.model.SkillDefinition;
@@ -10,6 +11,7 @@ import com.zzdzz.ai.skill.registry.SkillRegistry;
 import com.zzdzz.common.exception.BizException;
 import com.zzdzz.common.result.Result;
 import com.zzdzz.common.result.ResultCode;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -71,8 +73,8 @@ public class SkillAdminController {
      * Skill 详情（DB 直读，不走缓存）。用于 Admin 编辑回显。
      */
     @GetMapping("/{code}")
-    public Result<AiSkillDefinitionDO> getByCode(@PathVariable String code) {
-        AiSkillDefinitionDO def = skillService.findByCode(code)
+    public Result<AiSkillDefinitionVO> getByCode(@PathVariable String code) {
+        AiSkillDefinitionVO def = skillService.findByCodeAsVO(code)
                 .orElseThrow(() -> new BizException(
                         ResultCode.AI_CONFIG_SKILL_NOT_FOUND,
                         "Skill 不存在: " + code));
@@ -86,21 +88,9 @@ public class SkillAdminController {
      */
     @PutMapping("/{code}")
 public Result<Boolean> update(@PathVariable String code,
-                                  @RequestBody AiSkillDefinitionDO body) {
-        // 防御：防止前端传不同 code
-        if (body.getCode() != null && !body.getCode().equals(code)) {
-            throw new BizException(ResultCode.AI_INPUT_INVALID_CHARSET,
-                    "URL code 与 body.code 不一致");
-        }
-        body.setCode(code);
-
-        boolean ok = skillService.updateByCodeSafe(body);
-        if (!ok) {
-            throw new BizException(ResultCode.AI_CONFIG_SKILL_NOT_FOUND,
-                    "Skill 不存在: " + code);
-        }
-        // 自动 reload
-        boolean reloaded = registry.reload(code);
+                                  @Valid @RequestBody AiSkillDefinitionUpdateFormReq body) {
+        // FormReq 不带 code 字段，URL path 决定（Service 端防御校验）
+        boolean reloaded = skillService.updateByCodeFromForm(code, body);
         log.info("[SkillAdmin] update 成功 code={} reload={}", code, reloaded);
         return Result.success(true);
     }
@@ -124,17 +114,17 @@ public Result<Boolean> update(@PathVariable String code,
      * 按 Skill code 查最近 N 条审计（Admin 后台频次分析）。
      */
     @GetMapping("/audit/recent")
-    public Result<List<AuditLogDO>> recent(@RequestParam String skillCode,
+    public Result<List<AuditLogVO>> recent(@RequestParam String skillCode,
                                           @RequestParam(defaultValue = "20") int limit) {
-        return Result.success(auditService.findRecentBySkill(skillCode, limit));
+        return Result.success(auditService.findRecentBySkillAsVO(skillCode, limit));
     }
 
     /**
      * 按 traceId 查所有审计（跨子调用串联，调试用）。
      */
     @GetMapping("/audit/{traceId}")
-    public Result<List<AuditLogDO>> byTrace(@PathVariable String traceId) {
-        return Result.success(auditService.findByTraceId(traceId));
+    public Result<List<AuditLogVO>> byTrace(@PathVariable String traceId) {
+        return Result.success(auditService.findByTraceIdAsVO(traceId));
     }
 
     /** 通过 SkillDefinition（缓存视图）的 code 列表。 */
