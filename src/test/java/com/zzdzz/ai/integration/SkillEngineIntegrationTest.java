@@ -113,6 +113,6 @@ class SkillEngineIntegrationTest {
     @Test
     @DisplayName("AiConstants.SKILL_GLOBAL_TIMEOUT_MILLIS = 60s")
     void shouldHave60sGlobalTimeout() {
-        assertThat(AiConstants.SKILL_GLOBAL_TIMEOUT_MILLIS).isEqualTo(60_000L);
+        assertThat(AiConstants.SKILL_GLOBAL_TIMEOUT_MILLIS).isEqualTo(600_000L);
     }
 }

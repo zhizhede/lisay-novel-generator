@@ -1,6 +1,7 @@
 package com.zzdzz.ai.security;
 
 import com.zzdzz.ai.api.form.InvokeRequest;
+import com.zzdzz.ai.common.AiConstants;
 import com.zzdzz.common.exception.BizException;
 import com.zzdzz.common.result.ResultCode;
 import org.junit.jupiter.api.DisplayName;
@@ -57,11 +58,11 @@ class InputLengthGuardTest {
     }
 
     @Test
-    @DisplayName("userInput 超 4000 字符 → AI_INPUT_TOO_LONG")
+    @DisplayName("userInput 超 MAX_USER_INPUT_CHARS(30万) 字符 → AI_INPUT_TOO_LONG")
     void shouldRejectTooLongUserInput() {
         InvokeRequest req = new InvokeRequest();
         req.setSkillCode("novel.outline");
-        req.setUserInput("a".repeat(4001));
+        req.setUserInput("a".repeat(AiConstants.MAX_USER_INPUT_CHARS + 1));
         assertThatThrownBy(() -> guard.check(req))
                 .isInstanceOf(BizException.class)
                 .extracting(e -> ((BizException) e).getCode())

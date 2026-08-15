@@ -59,6 +59,14 @@ class DefaultChapterOutlineServiceTest {
             return new ChapterOutlineContext(ch, List.of(), ch.getCharCount() == null ? 0 : ch.getCharCount(), false, ch.getChapterContent(), null);
         });
 
+        // markChapterSuccess / markChapterFailed 内部 selectById 拿最新 version。
+        // 业务上正确，但 mock 不 setup 时返回 null，导致 updateById 静默不执行 — 业务功能没问题，但测试断言挂。
+        // 默认 echo mock：selectById(id) → 返回 id 相同的 DO。具体的 chapter 状态由测试自己覆盖。
+        when(chapterMapper.selectById(anyLong())).thenAnswer(inv -> {
+            Long id = inv.getArgument(0);
+            return mockChapter(id, id.intValue(), "", "", (short) 0);
+        });
+
         service = new DefaultChapterOutlineService(
                 jobMapper, eventPublisher, jobUpdater, chapterMapper, materialMapper,
                 skillEngine, ragContextBuilder);

@@ -171,6 +171,7 @@ class NovelProjectIntegrationTest {
         NovelProjectCreateFormReq form = new NovelProjectCreateFormReq();
         form.setCode(code);
         form.setTitle("第一次创建");
+        form.setGenre("玄幻"); // 必填，缺失则 2000 "参数为空"
         createAndExtractId(form);
 
         // 第二次同 code 应失败
@@ -192,6 +193,7 @@ class NovelProjectIntegrationTest {
         NovelProjectCreateFormReq form = new NovelProjectCreateFormReq();
         form.setCode(code);
         form.setTitle("列表测试");
+        form.setGenre("玄幻"); // 必填
         createAndExtractId(form);
 
         ResponseEntity<String> resp = rest.exchange(
@@ -211,6 +213,7 @@ class NovelProjectIntegrationTest {
         NovelProjectCreateFormReq form = new NovelProjectCreateFormReq();
         form.setCode(code);
         form.setTitle("详情测试");
+        form.setGenre("玄幻"); // 必填
         form.setDescription("详情描述字段");
         long id = createAndExtractId(form);
 
@@ -246,6 +249,7 @@ class NovelProjectIntegrationTest {
         NovelProjectCreateFormReq form = new NovelProjectCreateFormReq();
         form.setCode(code);
         form.setTitle("更新前");
+        form.setGenre("玄幻"); // 必填
         long id = createAndExtractId(form);
 
         int versionBefore = mapper.selectById(id).getVersion();
@@ -279,6 +283,7 @@ class NovelProjectIntegrationTest {
         NovelProjectCreateFormReq form = new NovelProjectCreateFormReq();
         form.setCode(code);
         form.setTitle("非法流转");
+        form.setGenre("玄幻"); // 必填
         long id = createAndExtractId(form);
 
         NovelProjectUpdateFormReq updateForm = new NovelProjectUpdateFormReq();
@@ -300,6 +305,7 @@ class NovelProjectIntegrationTest {
         NovelProjectCreateFormReq form = new NovelProjectCreateFormReq();
         form.setCode(code);
         form.setTitle("删除测试");
+        form.setGenre("玄幻"); // 必填
         long id = createAndExtractId(form);
 
         ResponseEntity<String> resp = rest.exchange(

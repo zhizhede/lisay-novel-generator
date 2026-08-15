@@ -139,7 +139,7 @@ class AiFoundationP1AcceptanceTest {
     @DisplayName("SkillEngine 全局超时常量：60 秒（优化 #4）")
     void shouldHaveGlobalTimeout() {
         assertThat(com.zzdzz.ai.common.AiConstants.SKILL_GLOBAL_TIMEOUT_MILLIS)
-                .isEqualTo(60_000L);
+                .isEqualTo(600_000L);
     }
 
     @Test

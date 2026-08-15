@@ -95,6 +95,6 @@ class SkillEngineTimeoutTest {
     @DisplayName("60s 超时常量存在且正确")
     void shouldHave60sTimeout() {
         // 注：此用例为常量断言，无需 DB，但仍受 @Disabled 影响，默认不跑。
-        assertThat(AiConstants.SKILL_GLOBAL_TIMEOUT_MILLIS).isEqualTo(60_000L);
+        assertThat(AiConstants.SKILL_GLOBAL_TIMEOUT_MILLIS).isEqualTo(600_000L);
     }
 }

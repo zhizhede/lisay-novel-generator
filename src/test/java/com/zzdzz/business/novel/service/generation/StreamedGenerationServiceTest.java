@@ -14,6 +14,7 @@ import com.zzdzz.business.novel.persistence.mapper.NovelChapterOutlineMapper;
 import com.zzdzz.business.novel.persistence.mapper.NovelChapterVersionMapper;
 import com.zzdzz.business.novel.persistence.mapper.NovelMaterialMapper;
 import com.zzdzz.business.novel.persistence.mapper.NovelOutlineMapper;
+import com.zzdzz.business.novel.service.MaterialRelationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -61,6 +62,7 @@ class StreamedGenerationServiceTest {
     private NovelChapterOutlineMapper chapterOutlineMapper;
     private NovelOutlineMapper outlineMapper;
     private NovelMaterialMapper materialMapper;
+    private MaterialRelationService materialRelationService;
     private StreamedGenerationService service;
 
     @BeforeEach
@@ -71,6 +73,9 @@ class StreamedGenerationServiceTest {
         chapterOutlineMapper = mock(NovelChapterOutlineMapper.class);
         outlineMapper = mock(NovelOutlineMapper.class);
         materialMapper = mock(NovelMaterialMapper.class);
+        // P5 P0：onComplete 里调 materialRelationService.attachAllByProject(...)；
+        // 测试必须注入 mock，否则 NPE → 走 catch → 多调一次 markFailed（updateById 计数 +1）。
+        materialRelationService = mock(MaterialRelationService.class);
 
         service = new StreamedGenerationService(skillEngine);
         // 用反射注入 @Autowired @Lazy mapper 字段（构造器只接受 skillEngine）
@@ -79,6 +84,7 @@ class StreamedGenerationServiceTest {
         injectField("chapterOutlineMapper", chapterOutlineMapper);
         injectField("outlineMapper", outlineMapper);
         injectField("materialMapper", materialMapper);
+        injectField("materialRelationService", materialRelationService);
 
         // 默认 mock：SkillEngine.invokeStreamed 同步触发 onComplete
         doAnswer(inv -> {
@@ -332,6 +338,8 @@ class StreamedGenerationServiceTest {
             StringBuilder sb = new StringBuilder();
             for (byte b : hash) sb.append(String.format("%02x", b));
             return sb.toString();
-        } catch (Exception e) { return ""; }
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 算法不可用", e);
+        }
     }
 }
