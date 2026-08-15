@@ -143,6 +143,9 @@
             <version>${testcontainers.version}</version>
             <scope>test</scope>
         </dependency>
+        <!-- ArchUnit 架构红线测试（A1 配套 PR-2）：
+             当前 maven mirror 网络问题导致 archunit-junit5 jar 下载失败，
+             留 TODO 待镜像修复后启用，详见 docs/issues/2026-08-16-archunit-mirror-issue.md -->
     </dependencies>
 
     <build>
