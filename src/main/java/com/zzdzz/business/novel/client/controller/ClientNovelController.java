@@ -14,18 +14,18 @@ import com.zzdzz.business.novel.api.form.NovelOutlineCreateFormReq;
 import com.zzdzz.business.novel.api.form.NovelOutlineUpdateFormReq;
 import com.zzdzz.business.novel.api.form.NovelProjectCreateFormReq;
 import com.zzdzz.business.novel.api.form.NovelProjectUpdateFormReq;
-import com.zzdzz.business.novel.persistence.entity.NovelChapterDO;
-import com.zzdzz.business.novel.persistence.entity.NovelChapterOutlineDO;
-import com.zzdzz.business.novel.persistence.entity.NovelCharacterDO;
-import com.zzdzz.business.novel.persistence.entity.NovelMaterialDO;
-import com.zzdzz.business.novel.persistence.entity.NovelOutlineDO;
-import com.zzdzz.business.novel.persistence.entity.NovelProjectDO;
-import com.zzdzz.business.novel.persistence.mapper.NovelChapterMapper;
-import com.zzdzz.business.novel.persistence.mapper.NovelChapterOutlineMapper;
-import com.zzdzz.business.novel.persistence.mapper.NovelCharacterMapper;
-import com.zzdzz.business.novel.persistence.mapper.NovelMaterialMapper;
-import com.zzdzz.business.novel.persistence.mapper.NovelOutlineMapper;
-import com.zzdzz.business.novel.persistence.mapper.NovelProjectMapper;
+import com.zzdzz.business.novel.api.vo.NovelChapterDetailVO;
+import com.zzdzz.business.novel.api.vo.NovelChapterListVO;
+import com.zzdzz.business.novel.api.vo.NovelCharacterDetailVO;
+import com.zzdzz.business.novel.api.vo.NovelCharacterListVO;
+import com.zzdzz.business.novel.api.vo.NovelOutlineDetailVO;
+import com.zzdzz.business.novel.api.vo.NovelOutlineListVO;
+import com.zzdzz.business.novel.api.vo.NovelProjectDetailVO;
+import com.zzdzz.business.novel.api.vo.NovelProjectListVO;
+import com.zzdzz.business.novel.api.vo.MaterialDetailVO;
+import com.zzdzz.business.novel.api.vo.MaterialListVO;
+import com.zzdzz.business.novel.api.vo.NovelChapterOutlineListVO;
+import com.zzdzz.business.novel.service.NovelChapterOutlineService;
 import com.zzdzz.business.novel.service.NovelChapterService;
 import com.zzdzz.business.novel.service.NovelCharacterService;
 import com.zzdzz.business.novel.service.NovelMaterialService;
@@ -72,16 +72,11 @@ import java.util.List;
 @RequiredArgsConstructor
 public class ClientNovelController {
 
-    private final NovelProjectMapper projectMapper;
-    private final NovelCharacterMapper characterMapper;
-    private final NovelOutlineMapper outlineMapper;
-    private final NovelChapterOutlineMapper chapterOutlineMapper;
-    private final NovelChapterMapper chapterMapper;
-    private final NovelMaterialMapper materialMapper;
     private final StreamedGenerationService streamedGenerationService;
     private final NovelProjectService novelProjectService;
     private final NovelCharacterService novelCharacterService;
     private final NovelOutlineService novelOutlineService;
+    private final NovelChapterOutlineService novelChapterOutlineService;
     private final NovelChapterService novelChapterService;
     private final NovelMaterialService novelMaterialService;
 
@@ -89,10 +84,10 @@ public class ClientNovelController {
 
     @GetMapping("/my-projects")
     @RequiresPermission("novel:my-project:list")
-    public Result<PageResp<NovelProjectDO>> myProjects(
+    public Result<PageResp<NovelProjectListVO>> myProjects(
             @RequestParam(defaultValue = "1") Long current,
             @RequestParam(defaultValue = "20") Long size) {
-        return Result.success(listByCreator(current, size, projectMapper));
+        return Result.success(novelProjectService.listByCreator(current, size));
     }
 
     @PostMapping("/my-projects/generate-stream")
@@ -105,10 +100,10 @@ public class ClientNovelController {
 
     @GetMapping("/my-characters")
     @RequiresPermission("novel:my-character:list")
-    public Result<PageResp<NovelCharacterDO>> myCharacters(
+    public Result<PageResp<NovelCharacterListVO>> myCharacters(
             @RequestParam(defaultValue = "1") Long current,
             @RequestParam(defaultValue = "20") Long size) {
-        return Result.success(listByCreator(current, size, characterMapper));
+        return Result.success(novelCharacterService.listByCreator(current, size));
     }
 
     @PostMapping("/my-characters/generate-stream")
@@ -121,10 +116,10 @@ public class ClientNovelController {
 
     @GetMapping("/my-outlines")
     @RequiresPermission("novel:my-outline:list")
-    public Result<PageResp<NovelOutlineDO>> myOutlines(
+    public Result<PageResp<NovelOutlineListVO>> myOutlines(
             @RequestParam(defaultValue = "1") Long current,
             @RequestParam(defaultValue = "20") Long size) {
-        return Result.success(listByCreator(current, size, outlineMapper));
+        return Result.success(novelOutlineService.listByCreator(current, size));
     }
 
     @PostMapping("/my-outlines/generate-stream")
@@ -137,10 +132,10 @@ public class ClientNovelController {
 
     @GetMapping("/my-chapter-outlines")
     @RequiresPermission("novel:my-chapter-outline:list")
-    public Result<PageResp<NovelChapterOutlineDO>> myChapterOutlines(
+    public Result<PageResp<NovelChapterOutlineListVO>> myChapterOutlines(
             @RequestParam(defaultValue = "1") Long current,
             @RequestParam(defaultValue = "20") Long size) {
-        return Result.success(listByCreator(current, size, chapterOutlineMapper));
+        return Result.success(novelChapterOutlineService.listByCreator(current, size));
     }
 
     @PostMapping("/my-chapter-outlines/generate-stream")
@@ -159,10 +154,10 @@ public class ClientNovelController {
 
     @GetMapping("/my-chapters")
     @RequiresPermission("novel:my-chapter:list")
-    public Result<PageResp<NovelChapterDO>> myChapters(
+    public Result<PageResp<NovelChapterListVO>> myChapters(
             @RequestParam(defaultValue = "1") Long current,
             @RequestParam(defaultValue = "20") Long size) {
-        return Result.success(listByCreator(current, size, chapterMapper));
+        return Result.success(novelChapterService.listByCreator(current, size));
     }
 
     @PostMapping("/my-chapters/generate-stream")
@@ -181,42 +176,16 @@ public class ClientNovelController {
 
     @GetMapping("/my-materials")
     @RequiresPermission("novel:my-material:list")
-    public Result<PageResp<NovelMaterialDO>> myMaterials(
+    public Result<PageResp<MaterialListVO>> myMaterials(
             @RequestParam(defaultValue = "1") Long current,
             @RequestParam(defaultValue = "20") Long size) {
-        return Result.success(listByCreator(current, size, materialMapper));
+        return Result.success(novelMaterialService.listByCreator(current, size));
     }
 
     @PostMapping("/my-materials/generate-stream")
     @RequiresPermission("novel:my-material:generate")
     public SseEmitter myMaterialGenerateStream(@RequestBody GenerationStreamReq req) {
         return streamedGenerationService.generate(req);
-    }
-
-    // ───── 通用 helper：按 created_by 过滤分页 ─────
-
-    private <T> PageResp<T> listByCreator(
-            Long current, Long size,
-            com.baomidou.mybatisplus.core.mapper.BaseMapper<T> mapper) {
-        Long userId = UserContext.getUserId();
-        if (userId == null) {
-            throw new BizException(ResultCode.AI_INPUT_EMPTY, "未登录或 token 无效");
-        }
-        Page<T> page = new Page<>(current, size);
-        // P4 D-14: T 继承 BaseAuditEntity（6 字段），用字符串列名查 created_by / create_time / deleted
-        // 用 QueryWrapper（非 Lambda）支持字符串列名
-        com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<T> wrapper =
-                new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<>();
-        wrapper.eq("created_by", userId);
-        wrapper.eq("deleted", 0);
-        wrapper.orderByDesc("create_time");
-        IPage<T> result = mapper.selectPage(page, wrapper);
-        return PageResp.<T>builder()
-                .records(result.getRecords() == null ? Collections.emptyList() : result.getRecords())
-                .total(result.getTotal())
-                .current(current)
-                .size(size)
-                .build();
     }
 
     // ════════════════════════════════════════════════════════════════════════════
@@ -234,31 +203,22 @@ public class ClientNovelController {
 
     @GetMapping("/my-projects/{id}")
     @RequiresPermission("novel:my-project:list")
-    public Result<NovelProjectDO> getMyProject(@PathVariable Long id) {
-        requireUserId();
-        NovelProjectDO o = projectMapper.selectById(id);
-        ensureOwned(o, "项目", ResultCode.NOVEL_PROJECT_NOT_FOUND, ResultCode.NOVEL_PROJECT_ACCESS_DENIED);
-        return Result.success(o);
+    public Result<NovelProjectDetailVO> getMyProject(@PathVariable Long id) {
+        return Result.success(novelProjectService.getByCreator(id));
     }
 
     @PutMapping("/my-projects/{id}")
     @RequiresPermission("novel:my-project:update")
     public Result<Void> updateMyProject(@PathVariable Long id,
                                        @Valid @RequestBody NovelProjectUpdateFormReq req) {
-        requireUserId();
-        NovelProjectDO o = projectMapper.selectById(id);
-        ensureOwned(o, "项目", ResultCode.NOVEL_PROJECT_NOT_FOUND, ResultCode.NOVEL_PROJECT_ACCESS_DENIED);
-        novelProjectService.update(id, req);
+        novelProjectService.updateByCreator(id, req);
         return Result.success();
     }
 
     @DeleteMapping("/my-projects/{id}")
     @RequiresPermission("novel:my-project:delete")
     public Result<Void> deleteMyProject(@PathVariable Long id) {
-        requireUserId();
-        NovelProjectDO o = projectMapper.selectById(id);
-        ensureOwned(o, "项目", ResultCode.NOVEL_PROJECT_NOT_FOUND, ResultCode.NOVEL_PROJECT_ACCESS_DENIED);
-        novelProjectService.delete(id);
+        novelProjectService.deleteByCreator(id);
         return Result.success();
     }
 
@@ -273,31 +233,22 @@ public class ClientNovelController {
 
     @GetMapping("/my-characters/{id}")
     @RequiresPermission("novel:my-character:list")
-    public Result<NovelCharacterDO> getMyCharacter(@PathVariable Long id) {
-        requireUserId();
-        NovelCharacterDO o = characterMapper.selectById(id);
-        ensureOwned(o, "角色", ResultCode.NOVEL_CHARACTER_NOT_FOUND, ResultCode.NOVEL_CHARACTER_ACCESS_DENIED);
-        return Result.success(o);
+    public Result<NovelCharacterDetailVO> getMyCharacter(@PathVariable Long id) {
+        return Result.success(novelCharacterService.getByCreator(id));
     }
 
     @PutMapping("/my-characters/{id}")
     @RequiresPermission("novel:my-character:update")
     public Result<Void> updateMyCharacter(@PathVariable Long id,
                                           @Valid @RequestBody NovelCharacterUpdateFormReq req) {
-        requireUserId();
-        NovelCharacterDO o = characterMapper.selectById(id);
-        ensureOwned(o, "角色", ResultCode.NOVEL_CHARACTER_NOT_FOUND, ResultCode.NOVEL_CHARACTER_ACCESS_DENIED);
-        novelCharacterService.update(id, req);
+        novelCharacterService.updateByCreator(id, req);
         return Result.success();
     }
 
     @DeleteMapping("/my-characters/{id}")
     @RequiresPermission("novel:my-character:delete")
     public Result<Void> deleteMyCharacter(@PathVariable Long id) {
-        requireUserId();
-        NovelCharacterDO o = characterMapper.selectById(id);
-        ensureOwned(o, "角色", ResultCode.NOVEL_CHARACTER_NOT_FOUND, ResultCode.NOVEL_CHARACTER_ACCESS_DENIED);
-        novelCharacterService.delete(id);
+        novelCharacterService.deleteByCreator(id);
         return Result.success();
     }
 
@@ -311,34 +262,25 @@ public class ClientNovelController {
     }
 
     @GetMapping("/my-outlines/{id}")
-    @RequiresPermission("novel:my-outline:list")
-    public Result<NovelOutlineDO> getMyOutline(@PathVariable Long id) {
-        requireUserId();
-        NovelOutlineDO o = outlineMapper.selectById(id);
-        ensureOwned(o, "大纲", ResultCode.NOVEL_OUTLINE_NOT_FOUND, ResultCode.NOVEL_OUTLINE_ACCESS_DENIED);
-        return Result.success(o);
-    }
+        @RequiresPermission("novel:my-outline:list")
+        public Result<NovelOutlineDetailVO> getMyOutline(@PathVariable Long id) {
+            return Result.success(novelOutlineService.getByCreator(id));
+        }
 
-    @PutMapping("/my-outlines/{id}")
-    @RequiresPermission("novel:my-outline:update")
-    public Result<Void> updateMyOutline(@PathVariable Long id,
-                                       @Valid @RequestBody NovelOutlineUpdateFormReq req) {
-        requireUserId();
-        NovelOutlineDO o = outlineMapper.selectById(id);
-        ensureOwned(o, "大纲", ResultCode.NOVEL_OUTLINE_NOT_FOUND, ResultCode.NOVEL_OUTLINE_ACCESS_DENIED);
-        novelOutlineService.update(id, req);
-        return Result.success();
-    }
+        @PutMapping("/my-outlines/{id}")
+        @RequiresPermission("novel:my-outline:update")
+        public Result<Void> updateMyOutline(@PathVariable Long id,
+                                            @Valid @RequestBody NovelOutlineUpdateFormReq req) {
+            novelOutlineService.updateByCreator(id, req);
+            return Result.success();
+        }
 
-    @DeleteMapping("/my-outlines/{id}")
-    @RequiresPermission("novel:my-outline:delete")
-    public Result<Void> deleteMyOutline(@PathVariable Long id) {
-        requireUserId();
-        NovelOutlineDO o = outlineMapper.selectById(id);
-        ensureOwned(o, "大纲", ResultCode.NOVEL_OUTLINE_NOT_FOUND, ResultCode.NOVEL_OUTLINE_ACCESS_DENIED);
-        novelOutlineService.delete(id);
-        return Result.success();
-    }
+        @DeleteMapping("/my-outlines/{id}")
+        @RequiresPermission("novel:my-outline:delete")
+        public Result<Void> deleteMyOutline(@PathVariable Long id) {
+            novelOutlineService.deleteByCreator(id);
+            return Result.success();
+        }
 
     // ───── 我的章节（成品库） ─────
 
@@ -350,34 +292,25 @@ public class ClientNovelController {
     }
 
     @GetMapping("/my-chapters/{id}")
-    @RequiresPermission("novel:my-chapter:list")
-    public Result<NovelChapterDO> getMyChapter(@PathVariable Long id) {
-        requireUserId();
-        NovelChapterDO o = chapterMapper.selectById(id);
-        ensureOwned(o, "章节", ResultCode.NOVEL_CHAPTER_NOT_FOUND, ResultCode.NOVEL_CHAPTER_ACCESS_DENIED);
-        return Result.success(o);
-    }
+        @RequiresPermission("novel:my-chapter:list")
+        public Result<NovelChapterDetailVO> getMyChapter(@PathVariable Long id) {
+            return Result.success(novelChapterService.getByCreator(id));
+        }
 
-    @PutMapping("/my-chapters/{id}")
-    @RequiresPermission("novel:my-chapter:update")
-    public Result<Void> updateMyChapter(@PathVariable Long id,
-                                       @Valid @RequestBody NovelChapterUpdateFormReq req) {
-        requireUserId();
-        NovelChapterDO o = chapterMapper.selectById(id);
-        ensureOwned(o, "章节", ResultCode.NOVEL_CHAPTER_NOT_FOUND, ResultCode.NOVEL_CHAPTER_ACCESS_DENIED);
-        novelChapterService.update(id, req);
-        return Result.success();
-    }
+        @PutMapping("/my-chapters/{id}")
+        @RequiresPermission("novel:my-chapter:update")
+        public Result<Void> updateMyChapter(@PathVariable Long id,
+                                            @Valid @RequestBody NovelChapterUpdateFormReq req) {
+            novelChapterService.updateByCreator(id, req);
+            return Result.success();
+        }
 
-    @DeleteMapping("/my-chapters/{id}")
-    @RequiresPermission("novel:my-chapter:delete")
-    public Result<Void> deleteMyChapter(@PathVariable Long id) {
-        requireUserId();
-        NovelChapterDO o = chapterMapper.selectById(id);
-        ensureOwned(o, "章节", ResultCode.NOVEL_CHAPTER_NOT_FOUND, ResultCode.NOVEL_CHAPTER_ACCESS_DENIED);
-        novelChapterService.delete(id);
-        return Result.success();
-    }
+        @DeleteMapping("/my-chapters/{id}")
+        @RequiresPermission("novel:my-chapter:delete")
+        public Result<Void> deleteMyChapter(@PathVariable Long id) {
+            novelChapterService.deleteByCreator(id);
+            return Result.success();
+        }
 
     // ───── 我的素材 ─────
 
@@ -390,31 +323,22 @@ public class ClientNovelController {
 
     @GetMapping("/my-materials/{id}")
     @RequiresPermission("novel:my-material:list")
-    public Result<NovelMaterialDO> getMyMaterial(@PathVariable Long id) {
-        requireUserId();
-        NovelMaterialDO o = materialMapper.selectById(id);
-        ensureOwned(o, "素材", ResultCode.NOVEL_MATERIAL_NOT_FOUND, ResultCode.NOVEL_MATERIAL_ACCESS_DENIED);
-        return Result.success(o);
+    public Result<MaterialDetailVO> getMyMaterial(@PathVariable Long id) {
+        return Result.success(novelMaterialService.getByCreator(id));
     }
 
     @PutMapping("/my-materials/{id}")
     @RequiresPermission("novel:my-material:update")
     public Result<Void> updateMyMaterial(@PathVariable Long id,
                                          @Valid @RequestBody MaterialUpdateFormReq req) {
-        requireUserId();
-        NovelMaterialDO o = materialMapper.selectById(id);
-        ensureOwned(o, "素材", ResultCode.NOVEL_MATERIAL_NOT_FOUND, ResultCode.NOVEL_MATERIAL_ACCESS_DENIED);
-        novelMaterialService.update(id, req);
+        novelMaterialService.updateByCreator(id, req);
         return Result.success();
     }
 
     @DeleteMapping("/my-materials/{id}")
     @RequiresPermission("novel:my-material:delete")
     public Result<Void> deleteMyMaterial(@PathVariable Long id) {
-        requireUserId();
-        NovelMaterialDO o = materialMapper.selectById(id);
-        ensureOwned(o, "素材", ResultCode.NOVEL_MATERIAL_NOT_FOUND, ResultCode.NOVEL_MATERIAL_ACCESS_DENIED);
-        novelMaterialService.delete(id);
+        novelMaterialService.deleteByCreator(id);
         return Result.success();
     }
 
@@ -428,18 +352,5 @@ public class ClientNovelController {
         return userId;
     }
 
-    /**
-     * 校验实体存在 + 软删除状态 + created_by == currentUserId。
-     * <p>三个业务错误码：notFound（62xx）/ accessDenied（63xx）/ deleted（默认按 notFound 处理）。
-     */
-    private <T extends com.zzdzz.common.persistence.entity.BaseAuditEntity> void ensureOwned(
-            T entity, String entityName, ResultCode notFound, ResultCode accessDenied) {
-        if (entity == null || entity.getDeleted() != null && entity.getDeleted() != 0) {
-            throw new BizException(notFound, entityName + "不存在或已删除");
-        }
-        Long userId = UserContext.getUserId();
-        if (userId == null || !userId.toString().equals(entity.getCreatedBy())) {
-            throw new BizException(accessDenied, "无权操作他人的" + entityName);
-        }
-    }
 }
+  

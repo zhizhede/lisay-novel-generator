@@ -2,6 +2,7 @@ package com.zzdzz.ai.service;
 
 import com.zzdzz.ai.persistence.entity.AuditLogDO;
 import com.zzdzz.ai.persistence.mapper.AuditLogMapper;
+import com.zzdzz.ai.service.converter.AuditLogConverter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -37,7 +38,8 @@ class AuditLogServiceTest {
     @BeforeEach
     void setUp() {
         mapper = mock(AuditLogMapper.class);
-        service = new AuditLogService(mapper);
+        AuditLogConverter converter = new AuditLogConverter();
+        service = new AuditLogService(mapper, converter);
     }
 
     private AuditLogDO newLog() {

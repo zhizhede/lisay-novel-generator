@@ -3,6 +3,7 @@ package com.zzdzz.business.novel.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.zzdzz.business.novel.persistence.entity.NovelMaterialCategoryDO;
 import com.zzdzz.business.novel.persistence.mapper.NovelMaterialCategoryMapper;
+import com.zzdzz.business.novel.service.converter.NovelMaterialCategoryListConverter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -19,6 +20,7 @@ import java.util.stream.Collectors;
 public class NovelMaterialCategoryService {
 
     private final NovelMaterialCategoryMapper categoryMapper;
+    private final NovelMaterialCategoryListConverter listConverter;   // A1 配套
 
     /**
      * 按父 id 列出子分类（含顶层 parent_id IS NULL）。
@@ -42,6 +44,14 @@ public class NovelMaterialCategoryService {
             new LambdaQueryWrapper<NovelMaterialCategoryDO>()
                 .orderByAsc(NovelMaterialCategoryDO::getSortOrder)
                 .orderByAsc(NovelMaterialCategoryDO::getId));
+    }
+
+    /**
+     * 列表查询返回 VO（admin listAllCategories 用，A1 配套）。
+     * 内部递归构建 tree 仍依赖 listAll() 返回 DO。
+     */
+    public java.util.List<com.zzdzz.business.novel.api.vo.NovelMaterialCategoryListVO> listAllAsVO() {
+        return listConverter.toListVO(listAll());
     }
 
     /**

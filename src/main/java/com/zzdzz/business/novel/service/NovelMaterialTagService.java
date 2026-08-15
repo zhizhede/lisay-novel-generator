@@ -5,6 +5,8 @@ import com.zzdzz.business.novel.persistence.entity.NovelMaterialTagDO;
 import com.zzdzz.business.novel.persistence.entity.NovelMaterialTagRelationDO;
 import com.zzdzz.business.novel.persistence.mapper.NovelMaterialTagMapper;
 import com.zzdzz.business.novel.persistence.mapper.NovelMaterialTagRelationMapper;
+import com.zzdzz.business.novel.api.vo.MaterialTagVO;
+import com.zzdzz.business.novel.service.converter.MaterialTagListConverter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -20,6 +22,7 @@ public class NovelMaterialTagService {
 
     private final NovelMaterialTagMapper tagMapper;
     private final NovelMaterialTagRelationMapper tagRelationMapper;
+    private final MaterialTagListConverter listConverter;   // A1 配套
 
     /**
      * 按范围查标签。
@@ -31,6 +34,13 @@ public class NovelMaterialTagService {
         }
         wrapper.orderByAsc(NovelMaterialTagDO::getId);
         return tagMapper.selectList(wrapper);
+    }
+
+    /**
+     * 列表查询返回 VO（admin listTags 用，A1 配套）。
+     */
+    public List<MaterialTagVO> listByScopeAsVO(Short scopeType) {
+        return listConverter.toListVO(listByScope(scopeType));
     }
 
     /**

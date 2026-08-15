@@ -10,7 +10,10 @@ import com.zzdzz.business.novel.api.vo.NovelProjectDetailVO;
 import com.zzdzz.business.novel.api.vo.NovelProjectListVO;
 import com.zzdzz.business.novel.persistence.entity.NovelProjectDO;
 import com.zzdzz.business.novel.persistence.mapper.NovelProjectMapper;
+import com.zzdzz.business.novel.service.converter.NovelProjectDetailConverter;
+import com.zzdzz.business.novel.service.converter.NovelProjectListConverter;
 import com.zzdzz.common.api.vo.PageResp;
+import com.zzdzz.common.context.UserContext;
 import com.zzdzz.common.exception.BizException;
 import com.zzdzz.common.result.ResultCode;
 import lombok.RequiredArgsConstructor;
@@ -19,7 +22,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
-import java.util.stream.Collectors;
 
 /**
  * 项目 Service（业务侧 §3 ① · P4 D-1 项目空间）。
@@ -33,6 +35,8 @@ import java.util.stream.Collectors;
 public class NovelProjectService {
 
     private final NovelProjectMapper projectMapper;
+    private final NovelProjectListConverter listConverter;       // A1 配套
+    private final NovelProjectDetailConverter detailConverter;   // A1 配套
 
     /**
      * 分页列表查询（兼容 AdminNovelProjectController 入参 NovelProjectQueryDTO）。
@@ -51,9 +55,7 @@ public class NovelProjectService {
         }
         wrapper.orderByDesc(NovelProjectDO::getUpdateTime);
         IPage<NovelProjectDO> result = projectMapper.selectPage(page, wrapper);
-        List<NovelProjectListVO> records = result.getRecords().stream()
-            .map(this::toListVO)
-            .collect(Collectors.toList());
+        List<NovelProjectListVO> records = listConverter.toListVO(result.getRecords());
         return PageResp.<NovelProjectListVO>builder()
             .records(records)
             .total(result.getTotal())
@@ -70,7 +72,29 @@ public class NovelProjectService {
         if (entity == null) {
             throw new BizException(ResultCode.NOVEL_PROJECT_NOT_FOUND);
         }
-        return toDetailVO(entity);
+        return detailConverter.toVO(entity);
+    }
+
+    /**
+     * 客户端分页列表（按 created_by 强校验，A1 配套）。
+     */
+    public PageResp<NovelProjectListVO> listByCreator(Long current, Long size) {
+        Long userId = UserContext.getUserId();
+        if (userId == null) {
+            throw new BizException(ResultCode.AI_INPUT_EMPTY, "未登录或 token 无效");
+        }
+        Page<NovelProjectDO> page = new Page<>(current, size);
+        LambdaQueryWrapper<NovelProjectDO> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(NovelProjectDO::getCreatedBy, userId);
+        wrapper.orderByDesc(NovelProjectDO::getUpdateTime);
+        IPage<NovelProjectDO> result = projectMapper.selectPage(page, wrapper);
+        List<NovelProjectListVO> records = listConverter.toListVO(result.getRecords());
+        return PageResp.<NovelProjectListVO>builder()
+            .records(records)
+            .total(result.getTotal())
+            .current(current)
+            .size(size)
+            .build();
     }
 
     /**
@@ -113,36 +137,53 @@ public class NovelProjectService {
         projectMapper.deleteById(id);
     }
 
-    private NovelProjectListVO toListVO(NovelProjectDO entity) {
-        return NovelProjectListVO.builder()
-            .id(entity.getId())
-            .code(entity.getCode())
-            .title(entity.getTitle())
-            .genre(entity.getGenre())
-            .styleGuideId(entity.getStyleGuideId())
-            .targetChapterCount(entity.getTargetChapterCount())
-            .targetWordCount(entity.getTargetWordCount())
-            .status(entity.getStatus())
-            .createTime(entity.getCreateTime())
-            .updateTime(entity.getUpdateTime())
-            .build();
+    /**
+     * 客户端按 id 查详情（带 created_by 强校验，A1 深修复）。
+     * 替代 ClientNovelController 端的 ensureOwned + Mapper 调用。
+     */
+    public NovelProjectDetailVO getByCreator(Long id) {
+        NovelProjectDO entity = projectMapper.selectById(id);
+        ensureOwnedByCreator(entity, ResultCode.NOVEL_PROJECT_NOT_FOUND,
+            ResultCode.NOVEL_PROJECT_ACCESS_DENIED, "项目");
+        return detailConverter.toVO(entity);
     }
 
-    private NovelProjectDetailVO toDetailVO(NovelProjectDO entity) {
-        return NovelProjectDetailVO.builder()
-            .id(entity.getId())
-            .code(entity.getCode())
-            .title(entity.getTitle())
-            .genre(entity.getGenre())
-            .styleGuideId(entity.getStyleGuideId())
-            .targetChapterCount(entity.getTargetChapterCount())
-            .targetWordCount(entity.getTargetWordCount())
-            .description(entity.getDescription())
-            .status(entity.getStatus())
-            .createdBy(entity.getCreatedBy())
-            .updatedBy(entity.getUpdatedBy())
-            .createTime(entity.getCreateTime())
-            .updateTime(entity.getUpdateTime())
-            .build();
+    /**
+     * 客户端更新项目（带 created_by 强校验，A1 深修复）。
+     */
+    @Transactional
+    public void updateByCreator(Long id, NovelProjectUpdateFormReq form) {
+        NovelProjectDO entity = projectMapper.selectById(id);
+        ensureOwnedByCreator(entity, ResultCode.NOVEL_PROJECT_NOT_FOUND,
+            ResultCode.NOVEL_PROJECT_ACCESS_DENIED, "项目");
+        BeanUtils.copyProperties(form, entity, "id");
+        projectMapper.updateById(entity);
     }
+
+    /**
+     * 客户端删除项目（带 created_by 强校验，A1 深修复）。
+     */
+    @Transactional
+    public void deleteByCreator(Long id) {
+        NovelProjectDO entity = projectMapper.selectById(id);
+        ensureOwnedByCreator(entity, ResultCode.NOVEL_PROJECT_NOT_FOUND,
+            ResultCode.NOVEL_PROJECT_ACCESS_DENIED, "项目");
+        projectMapper.deleteById(id);
+    }
+
+    /**
+     * 校验实体存在 + 软删除状态 + created_by == currentUserId。
+     * <p>提取自 ClientNovelController.ensureOwned，迁移到 Service 层（A1 深修复）。
+     */
+    private void ensureOwnedByCreator(NovelProjectDO entity, ResultCode notFound,
+                                       ResultCode accessDenied, String entityName) {
+        if (entity == null || entity.getDeleted() != null && entity.getDeleted() != 0) {
+            throw new BizException(notFound, entityName + "不存在或已删除");
+        }
+        Long userId = UserContext.getUserId();
+        if (userId == null || !userId.toString().equals(entity.getCreatedBy())) {
+            throw new BizException(accessDenied, "无权操作他人的" + entityName);
+        }
+    }
+
 }

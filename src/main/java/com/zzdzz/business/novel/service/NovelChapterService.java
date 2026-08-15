@@ -1,6 +1,8 @@
 package com.zzdzz.business.novel.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.zzdzz.business.novel.api.form.NovelChapterCreateFormReq;
 import com.zzdzz.business.novel.api.form.NovelChapterUpdateFormReq;
 import com.zzdzz.business.novel.api.vo.NovelChapterDetailVO;
@@ -9,6 +11,9 @@ import com.zzdzz.business.novel.persistence.entity.NovelChapterDO;
 import com.zzdzz.business.novel.persistence.entity.NovelChapterVersionDO;
 import com.zzdzz.business.novel.persistence.mapper.NovelChapterMapper;
 import com.zzdzz.business.novel.persistence.mapper.NovelChapterVersionMapper;
+import com.zzdzz.business.novel.service.converter.NovelChapterDetailConverter;
+import com.zzdzz.business.novel.service.converter.NovelChapterListConverter;
+import com.zzdzz.common.api.vo.PageResp;
 import com.zzdzz.common.exception.BizException;
 import com.zzdzz.common.result.ResultCode;
 import lombok.RequiredArgsConstructor;
@@ -41,6 +46,8 @@ public class NovelChapterService {
 
     private final NovelChapterMapper chapterMapper;
     private final NovelChapterVersionMapper chapterVersionMapper;
+    private final NovelChapterListConverter listConverter;       // A1 配套
+    private final NovelChapterDetailConverter detailConverter;   // A1 配套
 
     /**
      * 列出项目下章节（按 chapterNo 升序）。
@@ -64,7 +71,7 @@ public class NovelChapterService {
             q.eq(NovelChapterDO::getStatus, status);
         }
         List<NovelChapterDO> rows = chapterMapper.selectList(q);
-        return rows.stream().map(this::toListVO).collect(Collectors.toList());
+        return listConverter.toListVO(rows);
     }
 
     /**
@@ -80,7 +87,9 @@ public class NovelChapterService {
                 content = ver.getContent();
             }
         }
-        return toDetailVO(ch, content);
+        // A1 配套：基础字段走 Converter，content 走 toBuilder 二次填充（@Value 不可变）
+        NovelChapterDetailVO base = detailConverter.toVO(ch);
+        return content == null ? base : base.toBuilder().content(content).build();
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -156,6 +165,92 @@ public class NovelChapterService {
         log.info("client delete chapter id={}", id);
     }
 
+    /**
+     * 客户端按 id 查详情（带 created_by 强校验，A1 深修复）。
+     */
+    public NovelChapterDetailVO getByCreator(Long id) {
+        NovelChapterDO entity = chapterMapper.selectById(id);
+        ensureOwnedByCreator(entity, ResultCode.NOVEL_CHAPTER_NOT_FOUND,
+            ResultCode.NOVEL_CHAPTER_ACCESS_DENIED, "章节");
+        // 当前激活版本 content（与 getDetail 保持一致）
+        String content = null;
+        if (entity.getCurrentVersionId() != null) {
+            NovelChapterVersionDO ver = chapterVersionMapper.selectById(entity.getCurrentVersionId());
+            if (ver != null) {
+                content = ver.getContent();
+            }
+        }
+        NovelChapterDetailVO base = detailConverter.toVO(entity);
+        return content == null ? base : base.toBuilder().content(content).build();
+    }
+
+    /**
+     * 客户端更新章节（带 created_by 强校验，A1 深修复）。
+     */
+    @Transactional
+    public void updateByCreator(Long id, NovelChapterUpdateFormReq form) {
+        NovelChapterDO entity = chapterMapper.selectById(id);
+        ensureOwnedByCreator(entity, ResultCode.NOVEL_CHAPTER_NOT_FOUND,
+            ResultCode.NOVEL_CHAPTER_ACCESS_DENIED, "章节");
+        BeanUtils.copyProperties(form, entity, "id", "projectId", "version", "createdBy", "createTime");
+        chapterMapper.updateById(entity);
+    }
+
+    /**
+     * 客户端删除章节（带 created_by 强校验，A1 深修复，含已发布不可删业务规则）。
+     */
+    @Transactional
+    public void deleteByCreator(Long id) {
+        NovelChapterDO e = chapterMapper.selectById(id);
+        ensureOwnedByCreator(e, ResultCode.NOVEL_CHAPTER_NOT_FOUND,
+            ResultCode.NOVEL_CHAPTER_ACCESS_DENIED, "章节");
+        if (e.getStatus() != null && e.getStatus() == 4) {
+            throw new BizException(ResultCode.NOVEL_INVALID_STATUS_TRANSITION,
+                    "已发布章节不可直接删除，请走归档流程");
+        }
+        int affected = chapterMapper.deleteById(id);
+        if (affected == 0) {
+            throw new BizException(ResultCode.INTERNAL_ERROR, "删除失败");
+        }
+        log.info("client delete chapter id={}", id);
+    }
+
+    /**
+     * 校验实体存在 + 软删除状态 + created_by == currentUserId。
+     */
+    private void ensureOwnedByCreator(NovelChapterDO entity, ResultCode notFound,
+                                       ResultCode accessDenied, String entityName) {
+        if (entity == null || entity.getDeleted() != null && entity.getDeleted() != 0) {
+            throw new BizException(notFound, entityName + "不存在或已删除");
+        }
+        Long userId = com.zzdzz.common.context.UserContext.getUserId();
+        if (userId == null || !userId.toString().equals(entity.getCreatedBy())) {
+            throw new BizException(accessDenied, "无权操作他人的" + entityName);
+        }
+    }
+
+    /**
+     * 客户端分页列表（按 created_by 强校验，A1 配套）。
+     */
+    public PageResp<NovelChapterListVO> listByCreator(Long current, Long size) {
+        Long userId = com.zzdzz.common.context.UserContext.getUserId();
+        if (userId == null) {
+            throw new BizException(ResultCode.AI_INPUT_EMPTY, "未登录或 token 无效");
+        }
+        Page<NovelChapterDO> page = new Page<>(current, size);
+        LambdaQueryWrapper<NovelChapterDO> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(NovelChapterDO::getCreatedBy, userId);
+        wrapper.orderByDesc(NovelChapterDO::getUpdateTime);
+        IPage<NovelChapterDO> res = chapterMapper.selectPage(page, wrapper);
+        List<NovelChapterListVO> records = listConverter.toListVO(res.getRecords());
+        return PageResp.<NovelChapterListVO>builder()
+            .records(records)
+            .total(res.getTotal())
+            .current(current)
+            .size(size)
+            .build();
+    }
+
     // ------------------------------------------------------------------
     // 内部工具
     // ------------------------------------------------------------------
@@ -168,42 +263,4 @@ public class NovelChapterService {
         return ch;
     }
 
-    NovelChapterListVO toListVO(NovelChapterDO e) {
-        return NovelChapterListVO.builder()
-            .id(e.getId())
-            .projectId(e.getProjectId())
-            .volumeId(e.getVolumeId())
-            .chapterOutlineId(e.getChapterOutlineId())
-            .chapterNo(e.getChapterNo())
-            .title(e.getTitle())
-            .status(e.getStatus() == null ? null : e.getStatus().intValue())
-            .wordCount(e.getWordCount())
-            .currentVersionId(e.getCurrentVersionId())
-            .currentVersionTag(e.getCurrentVersionTag())
-            .errorMessage(e.getErrorMessage())
-            .createTime(e.getCreateTime())
-            .updateTime(e.getUpdateTime())
-            .build();
     }
-
-    NovelChapterDetailVO toDetailVO(NovelChapterDO e, String content) {
-        return NovelChapterDetailVO.builder()
-            .id(e.getId())
-            .projectId(e.getProjectId())
-            .volumeId(e.getVolumeId())
-            .chapterOutlineId(e.getChapterOutlineId())
-            .chapterNo(e.getChapterNo())
-            .title(e.getTitle())
-            .status(e.getStatus() == null ? null : e.getStatus().intValue())
-            .wordCount(e.getWordCount())
-            .currentVersionId(e.getCurrentVersionId())
-            .currentVersionTag(e.getCurrentVersionTag())
-            .content(content)
-            .errorMessage(e.getErrorMessage())
-            .createdBy(e.getCreatedBy())
-            .updatedBy(e.getUpdatedBy())
-            .createTime(e.getCreateTime())
-            .updateTime(e.getUpdateTime())
-            .build();
-    }
-}

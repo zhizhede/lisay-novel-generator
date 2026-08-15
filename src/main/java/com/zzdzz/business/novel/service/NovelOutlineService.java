@@ -1,6 +1,7 @@
 package com.zzdzz.business.novel.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.zzdzz.business.novel.api.dto.NovelOutlineQueryDTO;
 import com.zzdzz.business.novel.api.form.NovelOutlineCreateFormReq;
@@ -13,11 +14,14 @@ import com.zzdzz.business.novel.common.NovelConstants;
 import com.zzdzz.business.novel.persistence.entity.NovelOutlineDO;
 import com.zzdzz.business.novel.persistence.mapper.NovelOutlineMapper;
 import com.zzdzz.business.novel.persistence.mapper.NovelProjectMapper;
+import com.zzdzz.business.novel.service.converter.NovelOutlineDetailConverter;
+import com.zzdzz.business.novel.service.converter.NovelOutlineListConverter;
 import com.zzdzz.common.api.vo.PageResp;
 import com.zzdzz.common.exception.BizException;
 import com.zzdzz.common.result.ResultCode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -55,6 +59,8 @@ public class NovelOutlineService {
 
     private final NovelOutlineMapper outlineMapper;
     private final NovelProjectMapper projectMapper;
+    private final NovelOutlineListConverter listConverter;       // A1 配套
+    private final NovelOutlineDetailConverter detailConverter;   // A1 配套
 
     /** 允许的状态流转图（from -> 允许的 to 集合）。与 NovelProjectService 保持一致。 */
     private static final Map<Short, Set<Short>> ALLOWED_TRANSITIONS = Map.of(
@@ -87,7 +93,7 @@ public class NovelOutlineService {
             w.like(NovelOutlineDO::getTitle, query.getKeyword().trim());
         }
         Page<NovelOutlineDO> res = outlineMapper.selectPage(page, w);
-        List<NovelOutlineListVO> records = res.getRecords().stream().map(this::toListVO).toList();
+        List<NovelOutlineListVO> records = listConverter.toListVO(res.getRecords());
         return PageResp.<NovelOutlineListVO>builder()
                 .records(records)
                 .total(res.getTotal())
@@ -97,7 +103,29 @@ public class NovelOutlineService {
     }
 
     public NovelOutlineDetailVO get(Long id) {
-        return toDetailVO(loadOrThrow(id));
+        return detailConverter.toVO(loadOrThrow(id));
+    }
+
+    /**
+     * 客户端分页列表（按 created_by 强校验，A1 配套）。
+     */
+    public PageResp<NovelOutlineListVO> listByCreator(Long current, Long size) {
+        Long userId = com.zzdzz.common.context.UserContext.getUserId();
+        if (userId == null) {
+            throw new BizException(ResultCode.AI_INPUT_EMPTY, "未登录或 token 无效");
+        }
+        Page<NovelOutlineDO> page = new Page<>(current, size);
+        LambdaQueryWrapper<NovelOutlineDO> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(NovelOutlineDO::getCreatedBy, userId);
+        wrapper.orderByDesc(NovelOutlineDO::getUpdateTime);
+        IPage<NovelOutlineDO> res = outlineMapper.selectPage(page, wrapper);
+        List<NovelOutlineListVO> records = listConverter.toListVO(res.getRecords());
+        return PageResp.<NovelOutlineListVO>builder()
+            .records(records)
+            .total(res.getTotal())
+            .current(current)
+            .size(size)
+            .build();
     }
 
     private NovelOutlineDO loadOrThrow(Long id) {
@@ -187,39 +215,54 @@ public class NovelOutlineService {
         }
     }
 
-    // ==================== DO → VO 投影 ====================
-
-    private NovelOutlineListVO toListVO(NovelOutlineDO e) {
-        return NovelOutlineListVO.builder()
-                .id(e.getId())
-                .projectId(e.getProjectId())
-                .title(e.getTitle())
-                .structureType(e.getStructureType())
-                .totalChapters(e.getTotalChapters())
-                .totalVolumes(e.getTotalVolumes())
-                .versionTag(e.getVersionTag())
-                .status(e.getStatus())
-                .createTime(e.getCreateTime())
-                .updateTime(e.getUpdateTime())
-                .build();
+    /**
+     * 客户端按 id 查详情（带 created_by 强校验，A1 深修复）。
+     */
+    public NovelOutlineDetailVO getByCreator(Long id) {
+        NovelOutlineDO entity = outlineMapper.selectById(id);
+        ensureOwnedByCreator(entity, ResultCode.NOVEL_OUTLINE_NOT_FOUND,
+            ResultCode.NOVEL_OUTLINE_ACCESS_DENIED, "大纲");
+        return detailConverter.toVO(entity);
     }
 
-    private NovelOutlineDetailVO toDetailVO(NovelOutlineDO e) {
-        return NovelOutlineDetailVO.builder()
-                .id(e.getId())
-                .projectId(e.getProjectId())
-                .title(e.getTitle())
-                .summary(e.getSummary())
-                .structureType(e.getStructureType())
-                .totalChapters(e.getTotalChapters())
-                .totalVolumes(e.getTotalVolumes())
-                .versionTag(e.getVersionTag())
-                .status(e.getStatus())
-                .errorMessage(e.getErrorMessage())
-                .createdBy(e.getCreatedBy())
-                .updatedBy(e.getUpdatedBy())
-                .createTime(e.getCreateTime())
-                .updateTime(e.getUpdateTime())
-                .build();
+    /**
+     * 客户端更新大纲（带 created_by 强校验，A1 深修复）。
+     */
+    @Transactional
+    public void updateByCreator(Long id, NovelOutlineUpdateFormReq form) {
+        NovelOutlineDO entity = outlineMapper.selectById(id);
+        ensureOwnedByCreator(entity, ResultCode.NOVEL_OUTLINE_NOT_FOUND,
+            ResultCode.NOVEL_OUTLINE_ACCESS_DENIED, "大纲");
+        BeanUtils.copyProperties(form, entity, "id");
+        outlineMapper.updateById(entity);
     }
+
+    /**
+     * 客户端删除大纲（带 created_by 强校验，A1 深修复）。
+     */
+    @Transactional
+    public void deleteByCreator(Long id) {
+        NovelOutlineDO entity = outlineMapper.selectById(id);
+        ensureOwnedByCreator(entity, ResultCode.NOVEL_OUTLINE_NOT_FOUND,
+            ResultCode.NOVEL_OUTLINE_ACCESS_DENIED, "大纲");
+        int affected = outlineMapper.deleteById(id);
+        if (affected == 0) {
+            throw new BizException(ResultCode.INTERNAL_ERROR, "删除失败");
+        }
+    }
+
+    /**
+     * 校验实体存在 + 软删除状态 + created_by == currentUserId。
+     */
+    private void ensureOwnedByCreator(NovelOutlineDO entity, ResultCode notFound,
+                                       ResultCode accessDenied, String entityName) {
+        if (entity == null || entity.getDeleted() != null && entity.getDeleted() != 0) {
+            throw new BizException(notFound, entityName + "不存在或已删除");
+        }
+        Long userId = com.zzdzz.common.context.UserContext.getUserId();
+        if (userId == null || !userId.toString().equals(entity.getCreatedBy())) {
+            throw new BizException(accessDenied, "无权操作他人的" + entityName);
+        }
+    }
+
 }

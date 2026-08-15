@@ -12,6 +12,8 @@ import com.zzdzz.business.novel.persistence.entity.NovelMaterialTagDO;
 import com.zzdzz.business.novel.persistence.entity.NovelMaterialTagRelationDO;
 import com.zzdzz.business.novel.persistence.mapper.NovelMaterialMapper;
 import com.zzdzz.business.novel.persistence.mapper.NovelMaterialTagRelationMapper;
+import com.zzdzz.business.novel.service.converter.NovelMaterialDetailConverter;
+import com.zzdzz.business.novel.service.converter.NovelMaterialListConverter;
 import com.zzdzz.common.api.vo.PageResp;
 import com.zzdzz.common.exception.BizException;
 import com.zzdzz.common.result.ResultCode;
@@ -42,6 +44,8 @@ public class NovelMaterialService {
     private final NovelMaterialMapper materialMapper;
     private final NovelMaterialTagRelationMapper tagRelationMapper;
     private final NovelMaterialTagService materialTagService;
+    private final NovelMaterialListConverter listConverter;       // A1 配套
+    private final NovelMaterialDetailConverter detailConverter;   // A1 配套
 
     /**
      * 分页列表查询。
@@ -66,7 +70,7 @@ public class NovelMaterialService {
         wrapper.orderByDesc(NovelMaterialDO::getUpdateTime);
         IPage<NovelMaterialDO> result = materialMapper.selectPage(page, wrapper);
         List<MaterialListVO> records = result.getRecords().stream()
-            .map(this::toListVO).collect(Collectors.toList());
+            .map(listConverter::toVO).collect(Collectors.toList());
         return PageResp.<MaterialListVO>builder()
             .records(records)
             .total(result.getTotal())
@@ -83,7 +87,7 @@ public class NovelMaterialService {
         if (entity == null) {
             throw new BizException(ResultCode.NOVEL_PROJECT_NOT_FOUND, "素材 id=" + id + " 不存在");
         }
-        MaterialDetailVO vo = toDetailVO(entity);
+        MaterialDetailVO vo = detailConverter.toVO(entity);
         List<NovelMaterialTagDO> tags = materialTagService.listByMaterial(id);
         List<com.zzdzz.business.novel.api.vo.MaterialTagVO> tagVOs = tags.stream().map(t ->
             com.zzdzz.business.novel.api.vo.MaterialTagVO.builder()
@@ -225,6 +229,79 @@ public class NovelMaterialService {
     }
 
     /**
+     * 客户端按 id 查详情（带 created_by 强校验，A1 深修复）。
+     */
+    public MaterialDetailVO getByCreator(Long id) {
+        NovelMaterialDO entity = materialMapper.selectById(id);
+        ensureOwnedByCreator(entity, ResultCode.NOVEL_MATERIAL_NOT_FOUND,
+            ResultCode.NOVEL_MATERIAL_ACCESS_DENIED, "素材");
+        // tagIds 字段在 MaterialDetailVO 中暂未开放（A1 配套改造），仅返回基础 VO
+        return detailConverter.toVO(entity);
+    }
+
+    /**
+     * 客户端更新素材（带 created_by 强校验，A1 深修复）。
+     */
+    @Transactional
+    public void updateByCreator(Long id, MaterialUpdateFormReq form) {
+        NovelMaterialDO entity = materialMapper.selectById(id);
+        ensureOwnedByCreator(entity, ResultCode.NOVEL_MATERIAL_NOT_FOUND,
+            ResultCode.NOVEL_MATERIAL_ACCESS_DENIED, "素材");
+        BeanUtils.copyProperties(form, entity, "id", "createdBy", "createTime");
+        materialMapper.updateById(entity);
+        bindTags(id, form.getTagIds());
+    }
+
+    /**
+     * 客户端删除素材（带 created_by 强校验，A1 深修复）。
+     */
+    @Transactional
+    public void deleteByCreator(Long id) {
+        NovelMaterialDO entity = materialMapper.selectById(id);
+        ensureOwnedByCreator(entity, ResultCode.NOVEL_MATERIAL_NOT_FOUND,
+            ResultCode.NOVEL_MATERIAL_ACCESS_DENIED, "素材");
+        tagRelationMapper.delete(new LambdaQueryWrapper<NovelMaterialTagRelationDO>()
+            .eq(NovelMaterialTagRelationDO::getMaterialId, id));
+        materialMapper.deleteById(id);
+    }
+
+    /**
+     * 校验实体存在 + 软删除状态 + created_by == currentUserId。
+     */
+    private void ensureOwnedByCreator(NovelMaterialDO entity, ResultCode notFound,
+                                       ResultCode accessDenied, String entityName) {
+        if (entity == null || entity.getDeleted() != null && entity.getDeleted() != 0) {
+            throw new BizException(notFound, entityName + "不存在或已删除");
+        }
+        Long userId = com.zzdzz.common.context.UserContext.getUserId();
+        if (userId == null || !userId.toString().equals(entity.getCreatedBy())) {
+            throw new BizException(accessDenied, "无权操作他人的" + entityName);
+        }
+    }
+
+    /**
+     * 客户端分页列表（按 created_by 强校验，A1 配套）。
+     */
+    public PageResp<MaterialListVO> listByCreator(Long current, Long size) {
+        Long userId = com.zzdzz.common.context.UserContext.getUserId();
+        if (userId == null) {
+            throw new BizException(ResultCode.AI_INPUT_EMPTY, "未登录或 token 无效");
+        }
+        Page<NovelMaterialDO> page = new Page<>(current, size);
+        LambdaQueryWrapper<NovelMaterialDO> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(NovelMaterialDO::getCreatedBy, userId);
+        wrapper.orderByDesc(NovelMaterialDO::getUpdateTime);
+        IPage<NovelMaterialDO> result = materialMapper.selectPage(page, wrapper);
+        List<MaterialListVO> records = listConverter.toListVO(result.getRecords());
+        return PageResp.<MaterialListVO>builder()
+            .records(records)
+            .total(result.getTotal())
+            .current(current)
+            .size(size)
+            .build();
+    }
+
+    /**
      * 绑定标签到素材。
      */
     private void bindTags(Long materialId, List<Long> tagIds) {
@@ -237,27 +314,4 @@ public class NovelMaterialService {
         }
     }
 
-    private MaterialListVO toListVO(NovelMaterialDO e) {
-        return MaterialListVO.builder()
-            .id(e.getId()).code(e.getCode()).title(e.getTitle()).type(e.getType())
-            .categoryId(e.getCategoryId()).summary(e.getSummary())
-            .projectId(e.getProjectId()).visibility(e.getVisibility())
-            .status(e.getStatus()).useCount(e.getUseCount())
-            .updateTime(e.getUpdateTime())
-            .build();
     }
-
-    private MaterialDetailVO toDetailVO(NovelMaterialDO e) {
-        return MaterialDetailVO.builder()
-            .id(e.getId()).code(e.getCode()).title(e.getTitle()).type(e.getType())
-            .categoryId(e.getCategoryId()).summary(e.getSummary())
-            .content(e.getContent()).payload(e.getPayload()).keywords(e.getKeywords())
-            .sourceType(e.getSourceType()).sourceRef(e.getSourceRef())
-            .projectId(e.getProjectId()).visibility(e.getVisibility())
-            .status(e.getStatus()).useCount(e.getUseCount())
-            .lastUsedTime(e.getLastUsedTime())
-            .createTime(e.getCreateTime())
-            .updateTime(e.getUpdateTime())
-            .build();
-    }
-}

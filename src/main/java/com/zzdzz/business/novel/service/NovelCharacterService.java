@@ -14,7 +14,10 @@ import com.zzdzz.business.novel.api.vo.NovelCharacterListVO;
 import com.zzdzz.business.novel.common.CharacterProfileValidator;
 import com.zzdzz.business.novel.persistence.entity.NovelCharacterDO;
 import com.zzdzz.business.novel.persistence.mapper.NovelCharacterMapper;
+import com.zzdzz.business.novel.service.converter.NovelCharacterDetailConverter;
+import com.zzdzz.business.novel.service.converter.NovelCharacterListConverter;
 import com.zzdzz.common.api.vo.PageResp;
+import com.zzdzz.common.context.UserContext;
 import com.zzdzz.common.exception.BizException;
 import com.zzdzz.common.result.ResultCode;
 import lombok.RequiredArgsConstructor;
@@ -42,6 +45,8 @@ import java.util.stream.Collectors;
 public class NovelCharacterService {
 
     private final NovelCharacterMapper characterMapper;
+    private final NovelCharacterListConverter listConverter;       // A1 配套（P4 §3.6 修复）
+    private final NovelCharacterDetailConverter detailConverter;   // A1 配套（P4 §3.6 修复）
     private final ObjectMapper objectMapper;
 
     /**
@@ -90,7 +95,8 @@ public class NovelCharacterService {
         if (entity.getCharacterProfile() != null && !entity.getCharacterProfile().isBlank()) {
             try {
                 CharacterProfile profile = objectMapper.readValue(entity.getCharacterProfile(), CharacterProfile.class);
-                vo.setProfile(profile);
+                // @Value 不可变 VO 改造：用 toBuilder() 创建新实例（§3.6 强约束）
+                vo = vo.toBuilder().profile(profile).build();
             } catch (JsonProcessingException e) {
                 log.warn("Character profile JSON 反序列化失败 id={}, err={}", id, e.getMessage());
             }
@@ -149,6 +155,66 @@ public class NovelCharacterService {
     }
 
     /**
+     * 客户端按 id 查详情（带 created_by 强校验，A1 深修复）。
+     */
+    public NovelCharacterDetailVO getByCreator(Long id) {
+        NovelCharacterDO entity = characterMapper.selectById(id);
+        ensureOwnedByCreator(entity, ResultCode.NOVEL_CHARACTER_NOT_FOUND,
+            ResultCode.NOVEL_CHARACTER_ACCESS_DENIED, "角色");
+        NovelCharacterDetailVO vo = detailConverter.toVO(entity);
+        // 4 层结构反序列化（@Value 不可变用 toBuilder）
+        if (entity.getCharacterProfile() != null && !entity.getCharacterProfile().isBlank()) {
+            try {
+                CharacterProfile profile = objectMapper.readValue(entity.getCharacterProfile(), CharacterProfile.class);
+                vo = vo.toBuilder().profile(profile).build();
+            } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+                log.warn("Character profile JSON 反序列化失败 id={}, err={}", id, e.getMessage());
+            }
+        }
+        return vo;
+    }
+
+    /**
+     * 客户端更新角色（带 created_by 强校验，A1 深修复）。
+     */
+    @Transactional
+    public void updateByCreator(Long id, NovelCharacterUpdateFormReq form) {
+        NovelCharacterDO entity = characterMapper.selectById(id);
+        ensureOwnedByCreator(entity, ResultCode.NOVEL_CHARACTER_NOT_FOUND,
+            ResultCode.NOVEL_CHARACTER_ACCESS_DENIED, "角色");
+        BeanUtils.copyProperties(form, entity, "id", "createdBy");
+        if (form.getProfile() != null) {
+            entity.setCharacterProfile(toJson(form.getProfile()));
+        }
+        characterMapper.updateById(entity);
+    }
+
+    /**
+     * 客户端删除角色（带 created_by 强校验，A1 深修复）。
+     */
+    @Transactional
+    public void deleteByCreator(Long id) {
+        NovelCharacterDO entity = characterMapper.selectById(id);
+        ensureOwnedByCreator(entity, ResultCode.NOVEL_CHARACTER_NOT_FOUND,
+            ResultCode.NOVEL_CHARACTER_ACCESS_DENIED, "角色");
+        characterMapper.deleteById(id);
+    }
+
+    /**
+     * 校验实体存在 + 软删除状态 + created_by == currentUserId。
+     */
+    private void ensureOwnedByCreator(NovelCharacterDO entity, ResultCode notFound,
+                                       ResultCode accessDenied, String entityName) {
+        if (entity == null || entity.getDeleted() != null && entity.getDeleted() != 0) {
+            throw new BizException(notFound, entityName + "不存在或已删除");
+        }
+        Long userId = UserContext.getUserId();
+        if (userId == null || !userId.toString().equals(entity.getCreatedBy())) {
+            throw new BizException(accessDenied, "无权操作他人的" + entityName);
+        }
+    }
+
+    /**
      * 按项目查询所有角色（用于章节生成的上下文组装）。
      */
     public List<NovelCharacterListVO> listByProject(Long projectId) {
@@ -161,15 +227,13 @@ public class NovelCharacterService {
     }
 
     private NovelCharacterListVO toListVO(NovelCharacterDO entity) {
-        NovelCharacterListVO vo = new NovelCharacterListVO();
-        BeanUtils.copyProperties(entity, vo);
-        return vo;
+        // A1 配套：DO → VO 投影走 Converter（§3.6 强约束 + §3.2.4 红线）
+        return listConverter.toVO(entity);
     }
 
     private NovelCharacterDetailVO toDetailVO(NovelCharacterDO entity) {
-        NovelCharacterDetailVO vo = new NovelCharacterDetailVO();
-        BeanUtils.copyProperties(entity, vo);
-        return vo;
+        // A1 配套：DO → VO 投影走 Converter（§3.6 强约束 + §3.2.4 红线）
+        return detailConverter.toVO(entity);
     }
 
     private String toJson(CharacterProfile profile) {
@@ -179,5 +243,27 @@ public class NovelCharacterService {
             throw new BizException(ResultCode.NOVEL_CHARACTER_PROFILE_INVALID,
                 "4 层结构 JSON 序列化失败: " + e.getMessage());
         }
+    }
+
+    /**
+     * 客户端分页列表（按 created_by 强校验，A1 配套）。
+     */
+    public PageResp<NovelCharacterListVO> listByCreator(Long current, Long size) {
+        Long userId = UserContext.getUserId();
+        if (userId == null) {
+            throw new BizException(ResultCode.AI_INPUT_EMPTY, "未登录或 token 无效");
+        }
+        Page<NovelCharacterDO> page = new Page<>(current, size);
+        LambdaQueryWrapper<NovelCharacterDO> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(NovelCharacterDO::getCreatedBy, userId);
+        wrapper.orderByDesc(NovelCharacterDO::getUpdateTime);
+        IPage<NovelCharacterDO> result = characterMapper.selectPage(page, wrapper);
+        List<NovelCharacterListVO> records = listConverter.toListVO(result.getRecords());
+        return PageResp.<NovelCharacterListVO>builder()
+            .records(records)
+            .total(result.getTotal())
+            .current(current)
+            .size(size)
+            .build();
     }
 }

@@ -4,8 +4,8 @@ import com.zzdzz.business.novel.api.form.MaterialCreateFormReq;
 import com.zzdzz.business.novel.api.form.MaterialUpdateFormReq;
 import com.zzdzz.business.novel.api.vo.MaterialDetailVO;
 import com.zzdzz.business.novel.api.vo.MaterialListVO;
-import com.zzdzz.business.novel.persistence.entity.NovelMaterialCategoryDO;
-import com.zzdzz.business.novel.persistence.entity.NovelMaterialTagDO;
+import com.zzdzz.business.novel.api.vo.MaterialTagVO;
+import com.zzdzz.business.novel.api.vo.NovelMaterialCategoryListVO;
 import com.zzdzz.business.novel.service.NovelMaterialCategoryService;
 import com.zzdzz.business.novel.service.NovelMaterialCategoryService.MaterialCategoryTreeNode;
 import com.zzdzz.business.novel.service.NovelMaterialService;
@@ -79,8 +79,8 @@ public class AdminMaterialController {
     // ===== 分类 =====
 
     @GetMapping("/category/all")
-    public Result<List<NovelMaterialCategoryDO>> listAllCategories() {
-        return Result.success(categoryService.listAll());
+    public Result<List<NovelMaterialCategoryListVO>> listAllCategories() {
+        return Result.success(categoryService.listAllAsVO());
     }
 
     @GetMapping("/category/tree")
@@ -91,7 +91,7 @@ public class AdminMaterialController {
     // ===== 标签 =====
 
     @GetMapping("/tag/list")
-    public Result<List<NovelMaterialTagDO>> listTags(@RequestParam(required = false) Short scopeType) {
-        return Result.success(tagService.listByScope(scopeType));
+    public Result<List<MaterialTagVO>> listTags(@RequestParam(required = false) Short scopeType) {
+        return Result.success(tagService.listByScopeAsVO(scopeType));
     }
 }
