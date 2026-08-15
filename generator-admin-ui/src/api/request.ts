@@ -84,24 +84,89 @@ function handleAuthFailure(from: string): void {
   }, 500)
 }
 
-// ============ 请求拦截器：自动附加 Token ============
+// ============ traceId 工具（P3-now 2026-08-15）============
+/**
+ * 生成 32 位 hex traceId（与后端 TraceFilter / SkillEngine 一致：UUID 去横线）。
+ *
+ * <p>每次请求都生成新 traceId（不跨请求复用），符合"traceId 是单请求锚点"语义。
+ */
+function generateTraceId(): string {
+  // crypto.randomUUID 在所有现代浏览器和 Node 17+ 都可用；保留 fallback 防老环境
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID().replace(/-/g, '')
+  }
+  // fallback：Math.random 拼 hex（足够"日志锚点"用途，不需要密码学强度）
+  return 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'.replace(/x/g, () =>
+    Math.floor(Math.random() * 16).toString(16),
+  )
+}
+
+/**
+ * 从 sessionStorage 读 traceId，读不到则现场生成。
+ *
+ * <p>sessionStorage 比 localStorage 干净：
+ * <ul>
+ *   <li>关闭浏览器 tab 自动清空，避免脏数据累积</li>
+ *   <li>跨页面（路由切换）共享同一个 traceId，方便排查"用户在 A 页面点了什么跳到 B 页面报错"</li>
+ *   <li>不污染关键数据（localStorage 已存 token / username / permissions）</li>
+ * </ul>
+ *
+ * <p>隐私模式 / sessionStorage 不可用时（如隐私模式下 Safari 抛错）→ 现场生成 UUID，不持久化。
+ */
+function getOrCreateTraceId(): string {
+  const KEY = 'generator_trace_id'
+  try {
+    const existing = sessionStorage.getItem(KEY)
+    if (existing) return existing
+    const fresh = generateTraceId()
+    sessionStorage.setItem(KEY, fresh)
+    return fresh
+  } catch {
+    // sessionStorage 不可用 → 现场生成，不持久化
+    return generateTraceId()
+  }
+}
+
+/**
+ * 把响应里的 traceId 写回 sessionStorage（响应优先覆盖入站）。
+ *
+ * <p>当后端改写了 traceId（如异常路径可能重新生成），前端以响应为准。
+ */
+function syncTraceIdFromResponse(serverTraceId: string | null | undefined): void {
+  if (!serverTraceId) return
+  try {
+    sessionStorage.setItem('generator_trace_id', serverTraceId)
+  } catch {
+    /* 隐私模式等不可用 → 静默忽略 */
+  }
+}
+
+// ============ 请求拦截器：自动附加 Token + X-Trace-Id ============
 request.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
     const token = localStorage.getItem('token')
     if (token && config.headers) {
       config.headers.Authorization = `Bearer ${token}`
     }
+    // [P3-now 2026-08-15] 每个请求自动带 X-Trace-Id，让后端日志可串联
+    if (config.headers) {
+      config.headers['X-Trace-Id'] = getOrCreateTraceId()
+    }
     return config
   },
   (error) => Promise.reject(error),
 )
 
-// ============ 响应拦截器：统一处理业务错误码 + token 失效跳转 ============
+// ============ 响应拦截器：统一处理业务错误码 + token 失效跳转 + traceId 回写 ============
 request.interceptors.response.use(
   (response: AxiosResponse) => {
     const body = response.data ?? {}
     const code = body.code as number | undefined
     const message = body.message as string | undefined
+    const traceId = body.traceId as string | undefined
+
+    // [P3-now 2026-08-15] 用响应里的 traceId 覆盖 sessionStorage（后端权威）
+    syncTraceIdFromResponse(traceId)
 
     // 约定：code === 0 为成功（与后端 Result.success() 对齐）
     if (code === undefined || code === 0) {
@@ -116,21 +181,28 @@ request.interceptors.response.use(
       )
     }
 
-    // 其他业务错误 → 弹 toast + 抛错
-    ElMessage.error(message || '请求失败')
+    // 其他业务错误 → 弹 toast（带 traceId 方便用户报问题）+ 抛错
+    const traceIdSuffix = traceId ? ` (traceId: ${traceId})` : ''
+    ElMessage.error(`${message || '请求失败'}${traceIdSuffix}`)
     return Promise.reject(new Error(message || 'Error'))
   },
   (error) => {
     // HTTP 层错误（如 401 / 网络异常 / 后端 500）
     const status = error.response?.status
     const backendMsg = error.response?.data?.message as string | undefined
+    const backendTraceId = error.response?.data?.traceId as string | undefined
+
+    // [P3-now 2026-08-15] 即便 HTTP 错误也要把响应里的 traceId 回写
+    syncTraceIdFromResponse(backendTraceId)
 
     if (status === HTTP_UNAUTHORIZED) {
       handleAuthFailure(getCurrentPath())
       return Promise.reject(new Error('登录已过期，请重新登录'))
     }
 
-    ElMessage.error(backendMsg || error.message || '网络异常')
+    // 错误 toast 也带 traceId，方便用户截图报问题时给客服
+    const traceIdSuffix = backendTraceId ? ` (traceId: ${backendTraceId})` : ''
+    ElMessage.error(`${backendMsg || error.message || '网络异常'}${traceIdSuffix}`)
     return Promise.reject(error)
   },
 )
