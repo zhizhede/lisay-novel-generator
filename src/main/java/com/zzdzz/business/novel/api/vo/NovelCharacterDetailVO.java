@@ -1,14 +1,21 @@
 package com.zzdzz.business.novel.api.vo;
 
 import com.zzdzz.business.novel.api.dto.CharacterProfile;
-import lombok.Data;
+import lombok.Builder;
+import lombok.Value;
 
 /**
  * 角色详情 VO（含 4 层人设结构）。
+ *
+ * <p>P4 修复 §3.6 强约束：{@code @Data → @Value @Builder(toBuilder = true)}（不可变 VO）。
+ * {@link CharacterProfile} 是 DTO 类（{@code @Data}），由 Lombok builder 嵌套构造兼容。
+ *
+ * @author novel-generator
+ * @since P4 (2026-08-15)
  */
-@Data
+@Value
+@Builder(toBuilder = true)
 public class NovelCharacterDetailVO {
-
     Long id;
     Long projectId;
     String name;
