@@ -5,6 +5,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.zzdzz.business.novel.persistence.entity.NovelEventLogDO;
 import com.zzdzz.business.novel.persistence.mapper.NovelEventLogMapper;
+import com.zzdzz.common.context.TraceContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -70,6 +71,9 @@ public class NovelEventLogService {
         record.setActorUserType(actorUserType);
         record.setRemark(truncate(remark, 500));
         record.setEventPayload(serializePayload(payload));
+        // [P3-now 2026-08-15 Q6 重构] 从 MDC 拿 traceId 写入业务事件，与 ai_audit_log 串联
+        //   MDC 没值时 setTraceId(null) → MyBatis-Plus NOT_NULL 策略跳过该列 → DB DEFAULT '' 兜底
+        record.setTraceId(TraceContext.getCurrentTraceId());
 
         try {
             eventLogMapper.insert(record);

@@ -528,6 +528,7 @@ CREATE TABLE IF NOT EXISTS novel_event_log (
     actor_user_type VARCHAR(16),                                 -- ADMIN/CLIENT/SYSTEM
     event_payload   TEXT,                                        -- 事件详情 JSON 字符串（V1 阶段全段存，V2 补 JsonbTypeHandler 时升级 JSONB）
     remark          VARCHAR(512),
+    trace_id        VARCHAR(32) NOT NULL DEFAULT '',              -- [P3-now 2026-08-15] 链路追踪 ID；空串=无追踪（老数据 / 非 HTTP 调用）
     create_time     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     update_time     TIMESTAMPTZ NOT NULL DEFAULT NOW(),           -- 业务侧统一规范（继承 BaseAuditEntity 6 字段）
     created_by      BIGINT,                                      -- 业务侧统一规范
@@ -539,6 +540,10 @@ CREATE TABLE IF NOT EXISTS novel_event_log (
 ALTER TABLE novel_event_log ADD COLUMN IF NOT EXISTS update_time TIMESTAMPTZ NOT NULL DEFAULT NOW();
 ALTER TABLE novel_event_log ADD COLUMN IF NOT EXISTS created_by BIGINT;
 ALTER TABLE novel_event_log ADD COLUMN IF NOT EXISTS version INT NOT NULL DEFAULT 0;
+-- [P3-now 2026-08-15] trace_id 幂等补全（与上同模式）
+ALTER TABLE novel_event_log ADD COLUMN IF NOT EXISTS trace_id VARCHAR(32) NOT NULL DEFAULT '';
+-- [P3-now 2026-08-15] trace_id partial index：WHERE trace_id <> '' 排除空串，节省索引体积
+CREATE INDEX IF NOT EXISTS idx_novel_event_log_trace_id ON novel_event_log (trace_id) WHERE trace_id <> '';
 -- 幂等改 JSONB → TEXT（V1 阶段不查 event_payload 内部，V2 补 JsonbTypeHandler 时升级）
 DO $$ BEGIN
     IF (SELECT data_type FROM information_schema.columns WHERE table_name='novel_event_log' AND column_name='event_payload') = 'jsonb' THEN

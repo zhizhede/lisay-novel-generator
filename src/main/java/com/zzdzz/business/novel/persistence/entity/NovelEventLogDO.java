@@ -68,6 +68,23 @@ public class NovelEventLogDO extends BaseAuditEntity {
     /** 备注 */
     private String remark;
 
+    /**
+     * traceId（P3-now 2026-08-15 新增）。
+     *
+     * <p>写入规则（[Q5 重构 2026-08-15] 强制约束）：
+     * <ul>
+     *   <li>由 {@code AuditEventAspect} 在写库前显式调用 {@code setTraceId(TraceContext.getCurrentTraceId())}</li>
+     *   <li><b>禁止</b>走 {@code @TableField(fill = FieldFill.INSERT)} + {@code AuditMetaObjectHandler} 自动填充，
+     *       否则 MDC 没值（单元测试 / 非 HTTP 调用）时 setTraceId(null) 会让 FieldFill 强制写 NULL 列，
+     *       触发 DB NOT NULL 约束报错</li>
+     *   <li>MyBatis-Plus FieldStrategy.NOT_NULL 兜底：
+     *       {@code null} 时 SQL 跳过该列，DB DEFAULT ''（空串）兜底</li>
+     * </ul>
+     *
+     * <p>DB schema：{@code trace_id VARCHAR(32) NOT NULL DEFAULT ''}（与 init-100-novel-tables.sql 对齐）
+     */
+    private String traceId;
+
     @Override
     public Long getId() {
         return id;
