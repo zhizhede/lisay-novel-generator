@@ -33,6 +33,14 @@ public class JacksonConfig {
         mapper.registerModule(new JavaTimeModule());
         mapper.disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
 
+        // [P4 回归修复 2026-08-16] 误传未在 DTO 定义的字段不要 fail-fast,
+        // 保持向前兼容. 实际必填校验交给 @NotNull / @Valid 注解.
+        // application.yml 的 spring.jackson.deserialization.fail-on-unknown-properties
+        // 因为本 @Primary Bean 完全手动 new ObjectMapper() 不会读 yml, 必须显式配置.
+        mapper.configure(
+                com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
+                false);
+
         // Long / long → String（避免前端 Number 精度丢失）
         SimpleModule longModule = new SimpleModule();
         longModule.addSerializer(Long.class, ToStringSerializer.instance);

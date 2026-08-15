@@ -47,6 +47,10 @@ spring:
     date-format: yyyy-MM-dd HH:mm:ss
     time-zone: GMT+8
     default-property-inclusion: non_null
+    # 误传未在 DTO 定义的字段不要 fail-fast，保持向前兼容（前端的旧版本字段、debug 字段不要因此报错）
+    # 实际必填校验交给 @NotNull / @Valid 注解
+    deserialization:
+      fail-on-unknown-properties: false
 
 # MyBatis-Plus
 mybatis-plus:
