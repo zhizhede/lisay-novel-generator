@@ -27,4 +27,10 @@ public class NovelProjectDetailVO {
     Long updatedBy;
     OffsetDateTime createTime;
     OffsetDateTime updateTime;
+    /**
+     * 乐观锁版本号（BaseAuditEntity.version）。
+     * 前端做冲突提示用 —— UPDATE 携带 version=0 时如果 DB 中已>0 会被 MyBatis-Plus
+     * OptimisticLockerInnerInterceptor 自动拦截并抛 {@code OPTIMISTIC_LOCK(3001)}。
+     */
+    Integer version;
 }

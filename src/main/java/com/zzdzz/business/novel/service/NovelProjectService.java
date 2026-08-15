@@ -8,6 +8,7 @@ import com.zzdzz.business.novel.api.form.NovelProjectCreateFormReq;
 import com.zzdzz.business.novel.api.form.NovelProjectUpdateFormReq;
 import com.zzdzz.business.novel.api.vo.NovelProjectDetailVO;
 import com.zzdzz.business.novel.api.vo.NovelProjectListVO;
+import com.zzdzz.business.novel.common.NovelConstants;
 import com.zzdzz.business.novel.persistence.entity.NovelProjectDO;
 import com.zzdzz.business.novel.persistence.mapper.NovelProjectMapper;
 import com.zzdzz.business.novel.service.converter.NovelProjectDetailConverter;
@@ -21,7 +22,10 @@ import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * 项目 Service（业务侧 §3 ① · P4 D-1 项目空间）。
@@ -113,13 +117,43 @@ public class NovelProjectService {
     }
 
     /**
-     * 更新项目。
+     * 状态机白名单（参照 NovelOutlineService.ALLOWED_TRANSITIONS）。
+     * key = 当前状态, value = 允许跳转到的状态集合。
+     * PUBLISHED(4) 是终态,不可回退;FAILED(5) 允许回到 DRAFT(0) 重试。
+     */
+    private static final Map<Short, Set<Short>> ALLOWED_TRANSITIONS = new HashMap<>();
+    static {
+        ALLOWED_TRANSITIONS.put(NovelConstants.STATUS_DRAFT, Set.of(
+                NovelConstants.STATUS_GENERATING, NovelConstants.STATUS_GENERATION_FAILED));
+        ALLOWED_TRANSITIONS.put(NovelConstants.STATUS_GENERATING, Set.of(
+                NovelConstants.STATUS_GENERATED, NovelConstants.STATUS_GENERATION_FAILED, NovelConstants.STATUS_DRAFT));
+        ALLOWED_TRANSITIONS.put(NovelConstants.STATUS_GENERATED, Set.of(
+                NovelConstants.STATUS_PROOFREAD, NovelConstants.STATUS_DRAFT));
+        ALLOWED_TRANSITIONS.put(NovelConstants.STATUS_PROOFREAD, Set.of(
+                NovelConstants.STATUS_PUBLISHED, NovelConstants.STATUS_DRAFT));
+        ALLOWED_TRANSITIONS.put(NovelConstants.STATUS_PUBLISHED, Set.of());  // 终态
+        ALLOWED_TRANSITIONS.put(NovelConstants.STATUS_GENERATION_FAILED, Set.of(
+                NovelConstants.STATUS_DRAFT, NovelConstants.STATUS_GENERATING));
+    }
+
+    /**
+     * 更新项目（含状态机校验）。
      */
     @Transactional
     public void update(Long id, NovelProjectUpdateFormReq form) {
         NovelProjectDO entity = projectMapper.selectById(id);
         if (entity == null) {
             throw new BizException(ResultCode.NOVEL_PROJECT_NOT_FOUND);
+        }
+        // 状态机校验：只有当 form.status 显式传入且与当前不同才校验
+        // (PUT 是部分更新,客户端可能只改 title 不改 status,这种调用必须放行)
+        Short formStatus = form.getStatus();
+        if (formStatus != null && !formStatus.equals(entity.getStatus())) {
+            Set<Short> allowed = ALLOWED_TRANSITIONS.getOrDefault(entity.getStatus(), Set.of());
+            if (!allowed.contains(formStatus)) {
+                throw new BizException(ResultCode.NOVEL_INVALID_STATUS_TRANSITION,
+                        "from " + entity.getStatus() + " to " + formStatus + " not allowed");
+            }
         }
         BeanUtils.copyProperties(form, entity, "id");
         projectMapper.updateById(entity);

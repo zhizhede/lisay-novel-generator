@@ -24,6 +24,7 @@ public class NovelProjectDetailConverter extends BaseConverter<NovelProjectDO, N
 
     @Override
     protected String[] ignoredFields() {
-        return new String[]{"deleted", "version"};
+        // deleted 是软删标记，不外露;version 现在暴露给前端做乐观锁冲突提示
+        return new String[]{"deleted"};
     }
 }
