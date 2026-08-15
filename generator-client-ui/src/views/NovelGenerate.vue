@@ -27,6 +27,8 @@ import {
   listMyOutlines,
   createMyOutline,
   listMyChapterOutlines,
+  createMyChapterOutline,
+  listMyChapters,
   createMyChapter,
   createMyMaterial,
   type PageResp,
@@ -56,7 +58,7 @@ const chapterOutlineId = ref<number | null>(null)
 
 // 弹窗
 const dialogVisible = ref(false)
-const dialogTargetId = ref<number | null>(null)
+const dialogTargetId = ref<string | number | null>(null)
 
 // ──────────── 选项常量 ────────────
 
@@ -78,7 +80,7 @@ async function loadProjects() {
     if (projects.value.length === 1) {
       // 单项目 → 自动选中（避免空数据卡死）
       projectId.value = projects.value[0].id
-      projectName.value = projects.value[0].name
+      projectName.value = projects.value[0].title ?? projects.value[0].name ?? ''
     }
   } catch (e) {
     console.error('[QuickGen] loadProjects 失败：', e)
@@ -91,7 +93,10 @@ async function loadOutlines(pid: number) {
   try {
     const resp = await listMyOutlines(1, 100) as any
     const page: PageResp<any> = resp?.data || resp || { records: [] }
-    outlines.value = (page.records || []).filter((o: any) => o.projectId === pid)
+    // 后端 Jackson 把 Long 序列化为 String，前端 list 拿到的 projectId 都是 string；
+    // 直接 `===` 比较 number vs string 会永远 false，导致 el-select 下拉空 + 用户手敲 id。
+    const pidStr = String(pid)
+    outlines.value = (page.records || []).filter((o: any) => String(o.projectId) === pidStr)
   } catch (e) {
     console.error('[QuickGen] loadOutlines 失败：', e)
   }
@@ -101,8 +106,10 @@ async function loadChapterOutlines(pid: number, oid: number) {
   try {
     const resp = await listMyChapterOutlines(1, 100) as any
     const page: PageResp<any> = resp?.data || resp || { records: [] }
+    const pidStr = String(pid)
+    const oidStr = String(oid)
     chapterOutlines.value = (page.records || []).filter(
-      (co: any) => co.projectId === pid && co.outlineId === oid,
+      (co: any) => String(co.projectId) === pidStr && String(co.outlineId) === oidStr,
     )
   } catch (e) {
     console.error('[QuickGen] loadChapterOutlines 失败：', e)
@@ -113,8 +120,8 @@ onMounted(loadProjects)
 
 watch(projectId, (val) => {
   if (val) {
-    const p = projects.value.find((x) => x.id === val)
-    projectName.value = p?.name || ''
+    const p = projects.value.find((x) => String(x.id) === String(val))
+    projectName.value = p?.title ?? p?.name ?? ''
     outlineId.value = null
     chapterOutlineId.value = null
     if (kind.value === 'chapter-outline' || kind.value === 'chapter') {
@@ -137,8 +144,8 @@ watch(outlineId, (val) => {
 
 // ──────────── 父级自动建 ────────────
 
-async function ensureProject(): Promise<number> {
-  if (projectId.value) return projectId.value
+async function ensureProject(): Promise<string> {
+  if (projectId.value) return String(projectId.value)
   // 无项目 → 引导用户去建
   try {
     await ElMessageBox.confirm(
@@ -150,54 +157,71 @@ async function ensureProject(): Promise<number> {
     throw new Error('请先创建项目')
   }
   const name = `我的新项目 - ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`
+  // 后端 NovelProjectCreateFormReq 字段：code (@NotBlank), title (@NotBlank), genre (@NotBlank)。
+  // 之前误写 name + genre（缺 code, 后端字段叫 title 不是 name）→ 400。
   const form = {
-    name,
+    code: `auto-${Date.now()}`,
+    title: name,
     genre: '通用',
     description: '由一键 AI 生成向导自动创建',
   }
   const resp: any = await createMyProject(form)
-  const id = resp?.data?.id ?? resp?.id
-  if (!id) throw new Error('创建项目失败')
+  // axios 拦截器已 unwrap body.data，resp 直接就是 id 字符串
+  // 【关键】保留 string 类型——JS Number 对 19 位 snowflake id 会丢精度（最后几位变成 000），
+  // 转成 number 后传给后端 selectById(Long) 查不到，抛 6004。
+  const id = String(resp?.data ?? resp?.id ?? resp)
+  if (!id || id === 'undefined' || id === 'null') throw new Error('创建项目失败（响应无 id）：' + JSON.stringify(resp))
   ElMessage.success(`已创建项目「${name}」`)
   await loadProjects()
   projectId.value = id
   return id
 }
 
-async function ensureOutline(pid: number): Promise<number> {
-  if (outlineId.value) return outlineId.value
+async function ensureOutline(pid: string): Promise<string> {
+  if (outlineId.value) return String(outlineId.value)
   // 自动建一个空大纲
   const title = `自动大纲 - ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`
+  // 后端 NovelOutlineCreateFormReq 字段：projectId (@NotNull), title (@NotBlank)。
   const resp: any = await createMyOutline({
     projectId: pid,
     title,
-    structureJson: '{}',
-    status: 0,
   })
-  const id = resp?.data?.id ?? resp?.id
-  if (!id) throw new Error('创建大纲失败')
+  const id = String(resp?.data ?? resp?.id ?? resp)
+  if (!id || id === 'undefined') throw new Error('创建大纲失败（响应无 id）：' + JSON.stringify(resp))
   ElMessage.info(`已自动创建大纲「${title}」`)
   await loadOutlines(pid)
   outlineId.value = id
   return id
 }
 
-async function ensureChapterOutline(pid: number, oid: number): Promise<number> {
-  if (chapterOutlineId.value) return chapterOutlineId.value
-  // 自动建一个空细纲
-  const title = `自动细纲 - ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`
-  // my-novel.ts 里没有 createMyChapterOutline —— 通过 chapter 创建时由 chapter 端间接创建细纲
-  // 这里简化：细纲本身就是 chapter 的预览，调用 createMyChapter 之前用 listMyChapterOutlines 占位
-  // 真实做法应该通过服务端 chapter 创建时一并建；为简单起见，直接返回 oid 让用户后续关联
-  // TODO P4: 增加 client 端细纲独立创建端点
+async function ensureChapterOutline(pid: string, oid: string): Promise<string | null> {
+  if (chapterOutlineId.value) {
+    return String(chapterOutlineId.value)
+  }
+  // 已有现成细纲 → 自动选第一条
   await loadChapterOutlines(pid, oid)
   if (chapterOutlines.value.length > 0) {
     chapterOutlineId.value = chapterOutlines.value[0].id
-    return chapterOutlineId.value
+    return String(chapterOutlineId.value)
   }
-  // 没现成的细纲就返回 oid 占位，下游 chapter 创建接口会处理
-  chapterOutlineId.value = oid
-  return oid
+  // 没有任何细纲 —— 自动建一条
+  const title = `自动细纲 - ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`
+  const coNo = await nextChapterOutlineNoOf(pid)
+  const resp: any = await createMyChapterOutline({
+    projectId: pid,
+    outlineId: oid,
+    chapterNo: coNo,
+    title,
+    summary: userInput.value?.slice(0, 200) || '',
+  })
+  const id = String(resp?.data ?? resp?.id ?? resp)
+  if (!id || id === 'undefined') {
+    ElMessage.warning('细纲自动创建失败，请手动选择或新建细纲后重试')
+    return null
+  }
+  ElMessage.info(`已自动创建细纲「${title}」`)
+  chapterOutlineId.value = id
+  return id
 }
 
 // ──────────── 主流程 ────────────
@@ -205,17 +229,47 @@ async function ensureChapterOutline(pid: number, oid: number): Promise<number> {
 const canNext = computed(() => {
   if (step.value === 1) return !!projectId.value && !!kind.value
   if (step.value === 2) {
-    if (!userInput.value.trim()) return false
-    if (kind.value === 'chapter-outline' || kind.value === 'chapter') {
-      return !!outlineId.value
-    }
-    if (kind.value === 'chapter') {
-      return !!chapterOutlineId.value
-    }
-    return true
+    // Step 2 只校验"主题输入"必填；大纲/细纲允许留空——下一步 nextStep() 会调用
+    // ensureOutline/ensureChapterOutline 自动建。原先强制 outlineId/chapterOutlineId，
+    // 与 UI 文案"留空自动建"不一致，导致按钮永远 disabled。
+    return userInput.value.trim().length > 0
   }
   return true
 })
+
+/** 章节 chapterNo 独立计数器：取该项目下已有章节 max+1，避免撞唯一约束 (project_id, chapter_no)。 */
+async function nextChapterNoOf(pid: string): Promise<number> {
+  try {
+    const resp: any = await listMyChapters(1, 1000)
+    const page: PageResp<any> = resp?.data || resp || { records: [] }
+    const list = (page.records || []).filter((c: any) => String(c.projectId) === String(pid))
+    const maxNo = list.reduce(
+      (m: number, c: any) => Math.max(m, Number(c.chapterNo) || 0),
+      0,
+    )
+    return maxNo + 1
+  } catch (e) {
+    console.error('[QuickGen] nextChapterNoOf 失败：', e)
+    return Math.floor(Date.now() / 1000) % 9999 + 1
+  }
+}
+
+/** 细纲 chapterNo 独立计数器（不复用章节表，因为细纲有自己的 unique 约束 (project_id, chapter_no, version_tag)）。 */
+async function nextChapterOutlineNoOf(pid: string): Promise<number> {
+  try {
+    const resp: any = await listMyChapterOutlines(1, 1000)
+    const page: PageResp<any> = resp?.data || resp || { records: [] }
+    const list = (page.records || []).filter((c: any) => String(c.projectId) === String(pid))
+    const maxNo = list.reduce(
+      (m: number, c: any) => Math.max(m, Number(c.chapterNo) || 0),
+      0,
+    )
+    return maxNo + 1
+  } catch (e) {
+    console.error('[QuickGen] nextChapterOutlineNoOf 失败：', e)
+    return Math.floor(Date.now() / 1000) % 9999 + 1
+  }
+}
 
 async function nextStep() {
   if (step.value === 1) {
@@ -227,38 +281,45 @@ async function nextStep() {
     loading.value = true
     try {
       const pid = await ensureProject()
-      let targetId: number
+      let targetId: string | number
       if (kind.value === 'outline') {
         targetId = await ensureOutline(pid)
       } else if (kind.value === 'chapter-outline') {
         const oid = await ensureOutline(pid)
-        targetId = await ensureChapterOutline(pid, oid)
+        const coid = await ensureChapterOutline(pid, oid)
+        if (!coid) throw new Error('创建细纲失败')
+        targetId = coid
       } else if (kind.value === 'chapter') {
         const oid = await ensureOutline(pid)
         const coid = await ensureChapterOutline(pid, oid)
-        // 创章节
+        // 创章节 —— 后端 NovelChapterCreateFormReq 字段：
+        //   projectId (@NotNull), chapterNo (@NotNull @Min(1) @Max(99999)),
+        //   chapterOutlineId (可选), title (@NotBlank), content (可选), volumeId/currentVersionTag (可选)
+        // chapterNo 必须前端算出 max+1，否则后端 @NotNull 校验 400。
         const chapterTitle = userInput.value.slice(0, 50) || `章节 - ${Date.now()}`
+        const chapterNo = await nextChapterNoOf(pid)
         const chResp: any = await createMyChapter({
           projectId: pid,
-          outlineId: oid,
-          chapterOutlineId: coid,
+          chapterNo,
+          chapterOutlineId: coid ?? undefined,
           title: chapterTitle,
           content: '',
-          status: 0,
         })
-        const cid = chResp?.data?.id ?? chResp?.id
-        if (!cid) throw new Error('创建章节失败')
+        const cid = String(chResp?.data ?? chResp?.id ?? chResp)
+        if (!cid || cid === 'undefined') throw new Error('创建章节失败（响应无 id）：' + JSON.stringify(chResp))
         targetId = cid
       } else {
-        // material
+        // material —— 后端 MaterialCreateFormReq 字段：
+        //   code (@NotBlank), title (@NotBlank), type (@NotBlank) — 三个必填
         const matResp: any = await createMyMaterial({
           projectId: pid,
-          category: 'setting',
+          code: `auto-mat-${Date.now()}`,
           title: userInput.value.slice(0, 50) || `素材 - ${Date.now()}`,
+          type: 'SETTING',
           content: '',
         })
-        targetId = matResp?.data?.id ?? matResp?.id
-        if (!targetId) throw new Error('创建素材失败')
+        targetId = String(matResp?.data ?? matResp?.id ?? matResp)
+        if (!targetId || targetId === 'undefined') throw new Error('创建素材失败（响应无 id）：' + JSON.stringify(matResp))
       }
       dialogTargetId.value = targetId
       dialogVisible.value = true
@@ -341,7 +402,7 @@ function goCreateProject() {
             <el-option
               v-for="p in projects"
               :key="p.id"
-              :label="`${p.name}${p.genre ? ' [' + p.genre + ']' : ''}`"
+              :label="`${p.title ?? p.name}${p.genre ? ' [' + p.genre + ']' : ''}`"
               :value="p.id"
             />
             <template #empty>

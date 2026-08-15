@@ -332,7 +332,15 @@ async function startGenerate() {
   meta.value = null
   clearResumeCache()
 
+  // P0 端到端验证 (2026-08-14) 修复: 把 Kind 限定到 generate-stream 接受的 4 种,
+  // 'character-profile' 走专路（前面 case 警告,不进 streamPost）。
+  const streamKind = (
+    props.kind === 'character-profile'
+      ? 'chapter'
+      : props.kind
+  ) as 'outline' | 'chapter-outline' | 'chapter' | 'material'
   const payload = {
+    kind: streamKind,
     skillCode: form.value.skillCode,
     targetId: props.targetId,
     userInput: form.value.userInput,

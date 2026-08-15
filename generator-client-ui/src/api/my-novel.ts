@@ -213,6 +213,12 @@ export interface StreamEvent {
 
 /** Generation 入参（流式生成） */
 export interface GenerationForm {
+  /**
+   * 生成类型：outline | chapter-outline | chapter | material。
+   * P0 端到端验证 (2026-08-14) 修复: 必须传 kind,否则后端 BizException 4332。
+   * 流式生成不再靠 URL 推断 kind,而是要求调用方显式声明,与 GenerationStreamReq 对齐。
+   */
+  kind?: 'outline' | 'chapter-outline' | 'chapter' | 'material'
   skillCode: string
   targetId: number
   userInput: string
@@ -257,9 +263,16 @@ function streamPost(
   // streamPost 用原生 fetch（不走 axios），不会自动拼接 baseURL='/api'。
   // 这里手动拼上 '/api' 前缀，与 request.get/post 等 axios 调用风格保持一致，
   // 让 vite proxy 把 /api/* 转发到后端 Spring Boot。
+  // P0 端到端验证 (2026-08-14) 修复: 必须手动注入 Authorization,
+  // 否则 AuthInterceptor 会拒绝 SSE 链路 (1001 未登录)。
+  // axios 拦截器在 request.ts 已自动注入,但 streamPost 走原生 fetch,需要手动做一次。
+  const token =
+    localStorage.getItem('token') || localStorage.getItem('client_token') || ''
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (token) headers.Authorization = `Bearer ${token}`
   fetch(`/api${url}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify(form),
     signal: ctrl.signal,
     credentials: 'include',
