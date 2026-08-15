@@ -90,6 +90,8 @@ generator-*/.nuxt/
 generator-*/.next/
 generator-*/auto-imports.d.ts
 generator-*/components.d.ts
+generator-*/src/auto-imports.d.ts
+generator-*/src/components.d.ts
 
 # ---------- 环境配置 / 密钥 ----------
 # 项目级 application-local.yml（个人配置 / 真实密钥）
