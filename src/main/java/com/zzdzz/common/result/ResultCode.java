@@ -196,6 +196,7 @@ public enum ResultCode {
     NOVEL_OUTLINE_ACCESS_DENIED(6308, "无权访问该大纲"),
     NOVEL_CHAPTER_ACCESS_DENIED(6309, "无权访问该章节"),
     NOVEL_MATERIAL_ACCESS_DENIED(6310, "无权访问该素材"),
+    NOVEL_CHAPTER_OUTLINE_ACCESS_DENIED(6311, "无权访问该细纲"),
 
     // ============================================================
     // 66xx 4 层人设结构校验（P4-now 2026-08-02 新增，详见

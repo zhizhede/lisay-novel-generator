@@ -56,7 +56,7 @@ public abstract class BaseAuditEntity implements Serializable {
      *
      * <p>典型实现（子类）：
      * <pre>{@code
-     * @TableId(type = IdType.ASSIGN_ID)
+     * @TableId(type = IdType.AUTO)
      * private Long id;
      *
      * @Override

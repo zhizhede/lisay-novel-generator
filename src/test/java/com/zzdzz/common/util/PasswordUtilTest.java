@@ -14,11 +14,11 @@ import static org.mockito.Mockito.when;
 /**
  * PasswordUtil 单元测试。
  *
- * <p>覆盖：verify 自动检测 BCrypt/明文、hash 明文/BCrypt 模式、
- * decryptInput 透传/null、isEncryptEnabled 双开关逻辑。
+ * <p>覆盖：verify 只认 BCrypt、hash 永远 BCrypt、decryptInput 透传/null、
+ * isEncryptEnabled 双开关逻辑。
  *
- * <p>关键 bug 回归：verify 原本依赖 RSA 开关判断，RSA 关时强制明文比对，
- * 导致 BCrypt 哈希永远 fail。修复后改为 stored 以 $2 开头自动走 BCrypt。
+ * <p>关键修复：存储哈希（BCrypt）与传输加密（RSA）解耦——hash 永远 BCrypt，
+ * verify 只接受 $2 开头的 BCrypt 哈希，历史明文一律拒绝。
  */
 @DisplayName("PasswordUtil 密码工具")
 class PasswordUtilTest {
@@ -70,23 +70,29 @@ class PasswordUtilTest {
         }
 
         @Test
-        @DisplayName("明文存储 + 明文输入 → true")
-        void plainMatch() {
-            assertThat(passwordUtil.verify("123456", "123456")).isTrue();
+        @DisplayName("$2b$ 前缀（seed 里 admin/auditor 的哈希）→ 正确校验")
+        void bcrypt2bPrefix() {
+            // 对应 init-40-sys-bindings.sql 里 123456 的 $2b$ 哈希
+            String seedHash = "$2b$10$HakK99RtyWbWGwB1TdCIv.tGaJnZHkNBdwGFiZ3aGFiA9DJ.7vdAa";
+            assertThat(passwordUtil.verify("123456", seedHash)).isTrue();
+            assertThat(passwordUtil.verify("wrong", seedHash)).isFalse();
         }
 
         @Test
-        @DisplayName("明文存储 + 错误输入 → false")
-        void plainMismatch() {
+        @DisplayName("历史明文存储 → 一律拒绝（杜绝明文回退漏洞）")
+        void plaintextStoredRejected() {
+            // 修复后不再对明文密码做 equals 回退，即使输入完全一致也拒绝
+            assertThat(passwordUtil.verify("123456", "123456")).isFalse();
             assertThat(passwordUtil.verify("wrong", "123456")).isFalse();
         }
 
         @Test
-        @DisplayName("不以 $2 开头的非明文 → 走明文 equals（容错）")
-        void nonDollarPath() {
-            // 老系统可能用其他前缀；按规约应升级，但 verify 兜底走 equals
-            assertThat(passwordUtil.verify("abc", "abc")).isTrue();
+        @DisplayName("不以 $2 开头（其他前缀/明文）→ 一律拒绝")
+        void nonDollarPathRejected() {
+            // 老系统其他前缀同样拒绝，不兜底 equals
+            assertThat(passwordUtil.verify("abc", "abc")).isFalse();
             assertThat(passwordUtil.verify("abc", "xyz")).isFalse();
+            assertThat(passwordUtil.verify("123456", "sha256:xxxx")).isFalse();
         }
 
         @Test
@@ -114,11 +120,13 @@ class PasswordUtilTest {
     class HashTests {
 
         @Test
-        @DisplayName("RSA 未启用 → 返回明文（dev/测试模式）")
-        void disabledReturnsPlain() {
+        @DisplayName("RSA 未启用 → 依然返回 BCrypt 哈希（不再明文存库）")
+        void disabledStillBcrypt() {
             when(rsaProps.isEnabled()).thenReturn(false);
             when(rsaUtil.isReady()).thenReturn(false);
-            assertThat(passwordUtil.hash("123456")).isEqualTo("123456");
+            String hashed = passwordUtil.hash("123456");
+            assertThat(hashed).startsWith("$2");
+            assertThat(BCrypt.checkpw("123456", hashed)).isTrue();
         }
 
         @Test

@@ -7,29 +7,21 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 /**
- * 密码工具：根据 {@code password.encrypt.enabled} 开关决定走 BCrypt 还是明文。
+ * 密码工具：传输加密（RSA）与存储哈希（BCrypt）两个维度解耦。
  *
- * <h3>三种工作模式</h3>
+ * <h3>两个独立维度</h3>
  * <ul>
- *   <li><b>RSA + BCrypt 模式</b>（{@code password.encrypt.enabled=true} 且密钥就绪）：
- *     <ul>
- *       <li>{@link #decryptInput} 用 RSA 私钥解密请求里的 base64 密码</li>
- *       <li>{@link #hash} 走 BCrypt</li>
- *       <li>{@link #verify} 自动检测：stored 以 {@code $2} 开头走 BCrypt.checkpw，否则明文比对</li>
- *     </ul>
- *   </li>
- *   <li><b>明文模式</b>（RSA 关 或 密钥未就绪）：
- *     <ul>
- *       <li>{@link #hash} 直接返回明文</li>
- *       <li>{@link #verify} 走 {@code String.equals}（或按 stored 格式自动检测 BCrypt）</li>
- *     </ul>
- *   </li>
+ *   <li><b>存储哈希（BCrypt）</b>：永远启用，与任何开关无关。
+ *     {@link #hash} 始终返回 BCrypt 哈希，{@link #verify} 只接受 BCrypt 哈希。
+ *     数据库永不落明文，杜绝 {@code encrypt.enabled=false} 时明文入库的隐患。</li>
+ *   <li><b>传输加密（RSA）</b>：只影响 {@link #decryptInput}——请求里的密码
+ *     是否需要先用私钥解密。开关 {@code password.encrypt.enabled} 关闭时前端发明文，
+ *     开启时前端先 GET 公钥再 JSEncrypt 加密。</li>
  * </ul>
  *
- * <h3>verify 自动检测的兼容性设计</h3>
- * <p>历史遗留：早期 dev 环境可能存明文密码，生产环境升级后用 BCrypt。
- * verify 通过 {@code stored.startsWith("$2")} 自动判定，DB 升级期可平滑过渡。
- * 单元测试见 {@code PasswordUtilTest#VerifyTests}。
+ * <h3>verify 只认 BCrypt</h3>
+ * <p>stored 必须以 {@code $2a$ / $2b$ / $2y$} 开头才校验，否则一律拒绝。
+ * 不再对历史明文密码做 {@code String.equals} 回退——明文回退本身就是绕过哈希的漏洞入口。
  *
  * <h3>前端配合</h3>
  * <ul>
@@ -66,39 +58,29 @@ public final class PasswordUtil {
     }
 
     /**
-     * 把明文密码存库。
-     * <ul>
-     *   <li>enabled=false → 原样存（明文）</li>
-     *   <li>enabled=true → BCrypt 哈希</li>
-     * </ul>
+     * 把明文密码哈希后存库。
+     * <p>永远 BCrypt（与 RSA 开关解耦），数据库永不落明文。
      */
     public String hash(String plain) {
         if (plain == null) return null;
-        if (!isEncryptEnabled()) return plain;
         return BCrypt.hashpw(plain, BCrypt.gensalt(10));
     }
 
     /**
      * 校验请求明文 vs 数据库存储。
-     * <p>自动检测校验方式（与 RSA 开关解耦）：
-     * <ul>
-     *   <li>stored 以 {@code $2} 开头（{@code $2a$ / $2b$ / $2y$}）→ BCrypt.checkpw</li>
-     *   <li>其他 → {@code String.equals}（兼容历史明文密码）</li>
-     * </ul>
-     * <p>这样设计的目的是让 dev/测试环境（明文）与生产环境（BCrypt）可平滑过渡。
+     * <p>只接受 BCrypt 哈希（stored 以 {@code $2a$ / $2b$ / $2y$} 开头），
+     * 其他一律返回 false——不再对历史明文密码做 equals 回退，杜绝明文回退漏洞。
      */
     public boolean verify(String plain, String stored) {
         if (plain == null || stored == null) return false;
-        // BCrypt hash 格式：$2a$ / $2b$ / $2y$ 开头 → 自动用 BCrypt 校验（与 RSA 开关解耦）
-        // 其他 → 明文比对（dev/测试环境，向后兼容）
-        if (stored.startsWith("$2")) {
-            try {
-                return BCrypt.checkpw(plain, stored);
-            } catch (Exception e) {
-                return false;
-            }
+        if (!stored.startsWith("$2")) {
+            return false;
         }
-        return plain.equals(stored);
+        try {
+            return BCrypt.checkpw(plain, stored);
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     /** 获取公钥 PEM（前端用）。RSA 未启用时返回 null。 */
