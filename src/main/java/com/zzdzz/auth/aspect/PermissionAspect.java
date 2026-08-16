@@ -40,9 +40,17 @@ import java.util.stream.Collectors;
  * <p>
  * 改绑定后调 {@link #reload()} 即可热重载（无需重启进程）。
  */
+/**
+ * [P3-2026-08-16 DEPRECATED] 已被 {@code com.zzdzz.auth.shared.aspect.SysPermissionAspect}
+ * (标记 {@code @Primary}) 替代。本类保留作为 fallback —— Phase 2 期间
+ * 新 Aspect 异常时可手动把 {@code @Primary} 摘掉回退到老路径。
+ *
+ * <p>Phase 4 才彻底删除本类。期间所有修改一律不接。</p>
+ */
 @Slf4j
 @Aspect
 @Component
+@Deprecated
 @RequiredArgsConstructor
 public class PermissionAspect {
 

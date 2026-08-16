@@ -114,6 +114,14 @@ export interface ParseSseEvent {
  *
  * <p>返回类型是 {@code string}，因为雪花 ID 19 位超过 JS Number 安全精度。
  * 前端必须按 string 处理：{@code String(returnedJobId)}（axios 已自动转，但 TS 类型明确标注）。</p>
+ *
+ * <h3>修复 Network Error（2026-08-16）</h3>
+ * <p>原代码显式设置 {@code Content-Type: 'multipart/form-data'} <b>缺少 boundary 参数</b>，
+ * Spring MultipartResolver 收到请求时无法切分 parts，抛出 400 但被 vite proxy / 浏览器
+ * 解释为网络层错误，最终 axios 报 "Network Error"。</p>
+ * <p>正确做法：<b>不要</b>显式设置 Content-Type，让 axios 在 transformRequest 中
+ * 自动生成 {@code multipart/form-data; boundary=----WebKitFormBoundaryXXXX}。
+ * 同时把超时拉到 60s（默认 30s 对 14MB 文件 + multipart 解析 + 落盘偏紧）。</p>
  */
 export function uploadParse(form: {
   file: File
@@ -127,7 +135,10 @@ export function uploadParse(form: {
 }) {
   const data = new FormData()
   data.append('file', form.file)
-  data.append('projectId', String(form.projectId))
+  // 修复：projectId 留空时不要 append 'null' 字面量（会被后端 Long 反序列化报错）
+  if (form.projectId !== undefined && form.projectId !== null && form.projectId !== 0) {
+    data.append('projectId', String(form.projectId))
+  }
   if (form.createProject !== undefined) {
     data.append('createProject', String(form.createProject))
   }
@@ -141,7 +152,7 @@ export function uploadParse(form: {
     data.append('enableRag', String(form.enableRag))
   }
   return request.post<JobId>('/client/parser/parse', data, {
-    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 60_000, // 14MB 文件上传 + multipart 解析默认 30s 偏紧
     transformResponse: [
       // 关键：强制以字符串接收响应体，避免 axios 默认 JSON.parse 把 Long 转 Number 丢精度
       (raw) => {

@@ -44,7 +44,7 @@
         <!-- number -->
         <el-input-number
           v-else-if="field.type === 'number'"
-          v-model="form[field.name]"
+          v-model.number="form[field.name]"
           :min="field.min"
           :max="field.max"
           :step="field.step ?? 1"
@@ -263,7 +263,20 @@ async function onSubmit() {
   }
   submitting.value = true
   try {
-    emit('submit', { ...form })
+    // number 字段防御性 sanitize：空字符串/字符串 → null，
+    // 其余强制转 Number(防止 v-model.number 在空值时输出 '')
+    const payload: Record<string, any> = { ...form }
+    for (const f of props.fields) {
+      if (f.type === 'number') {
+        const v = payload[f.name]
+        if (v === '' || v === undefined) {
+          payload[f.name] = null
+        } else {
+          payload[f.name] = Number(v)
+        }
+      }
+    }
+    emit('submit', payload)
   } finally {
     submitting.value = false
   }

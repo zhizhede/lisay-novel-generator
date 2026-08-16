@@ -7,8 +7,9 @@
       :columns="[
         { prop: 'title', label: '大纲标题', width: 220, tooltip: true },
         { prop: 'projectId', label: '所属项目', width: 100 },
-        { prop: 'volumeId', label: '所属卷', width: 100 },
-        { prop: 'structureType', label: '结构类型', width: 120 },
+        { prop: 'structureType', label: '结构类型', width: 100 },
+        { prop: 'totalChapters', label: '总章节数', width: 100 },
+        { prop: 'totalVolumes', label: '总卷数', width: 90 },
         { prop: 'summary', label: '概述', tooltip: true },
         { prop: 'status', label: '状态', width: 80 },
       ]"
@@ -64,41 +65,35 @@ const dialogMode = ref<'create' | 'edit'>('create')
 const editingId = ref<number | null>(null)
 const dialogInitial = ref<Record<string, any>>({})
 
-// 详情弹窗（B-2 修复）
-const detailVisible = ref(false)
-const detailRow = ref<Record<string, any> | null>(null)
-
 const genVisible = ref(false)
 const genTargetId = ref<number | null>(null)
 
+// 修复：与后端 NovelOutlineCreateFormReq@Pattern(regexp = "tree|flat") 对齐
+// 旧值（THREE_ACT/HERO_JOURNEY/...）提交后会被 jakarta.validation 拦截报 400
 const STRUCTURE_TYPES = [
-  { value: 'THREE_ACT', label: '三幕结构' },
-  { value: 'HERO_JOURNEY', label: '英雄之旅' },
-  { value: 'FOUR_BEAT', label: '四拍结构' },
-  { value: 'BEAT_SHEET', label: '节拍表' },
-  { value: 'CHAPTER_OUTLINE', label: '章节细纲' },
-  { value: 'FREE', label: '自由结构' },
+  { value: 'tree', label: '树形（卷 → 章）' },
+  { value: 'flat', label: '平铺（章节直挂大纲）' },
 ]
 
+// 与 NovelOutlineCreateFormReq 完全对齐：
+//   projectId(NotNull), title(NotBlank,max=256),
+//   summary(opt,max=4096), structureType(opt,regex=tree|flat),
+//   totalChapters(opt,1~9999), totalVolumes(opt,0~999)
+//
+// 旧字段 volumeId / parentOutlineId / plotBeats / keyNodes 后端 FormReq 没有，
+// 提交时被 Jackson 静默丢弃，导致后端用错误默认值落库。
 const fields = [
   { name: 'title', label: '大纲标题', type: 'input', required: true, maxLength: 256, placeholder: '请输入大纲标题' },
   { name: 'projectId', label: '所属项目 ID', type: 'number', min: 1, required: true },
-  { name: 'volumeId', label: '所属卷 ID', type: 'number', min: 1, placeholder: '可选：所属卷 ID' },
-  { name: 'parentOutlineId', label: '父大纲 ID', type: 'number', min: 1, placeholder: '可选：树形结构父节点' },
-  { name: 'structureType', label: '结构类型', type: 'select', options: STRUCTURE_TYPES, required: true },
-  { name: 'summary', label: '大纲概述', type: 'textarea', maxLength: 4000, rows: 4 },
-  { name: 'plotBeats', label: '关键节拍（JSON）', type: 'json', rows: 6, placeholder: '[{"beat":"开端","note":"..."}, ...]' },
-  { name: 'keyNodes', label: '关键节点（JSON）', type: 'json', rows: 4, placeholder: '[{"name":"高潮","chapter":50}]' },
+  { name: 'structureType', label: '结构类型', type: 'select', options: STRUCTURE_TYPES, defaultValue: 'flat' },
+  { name: 'totalVolumes', label: '总卷数', type: 'number', min: 0, max: 999, placeholder: '树形结构必填，0 = 不分卷' },
+  { name: 'totalChapters', label: '总章节数', type: 'number', min: 1, max: 9999, placeholder: '1~9999' },
+  { name: 'summary', label: '大纲概述', type: 'textarea', maxLength: 4000, rows: 5, placeholder: '一句话说明大纲的主线与走向' },
 ] satisfies FieldSchema[]
 
 const dialogTitle = computed(() =>
   dialogMode.value === 'create' ? '新建大纲' : `编辑大纲 #${editingId.value}`
 )
-
-function onView(row: any) {
-  detailRow.value = { ...row }
-  detailVisible.value = true
-}
 
 function onGenerate(row: any) {
   genTargetId.value = row.id
@@ -116,7 +111,9 @@ function openCreate() {
   dialogInitial.value = {
     title: '',
     projectId: null,
-    structureType: 'FREE',
+    structureType: 'flat',
+    totalVolumes: 0,
+    totalChapters: 30,
     summary: '',
   }
   dialogVisible.value = true
@@ -125,15 +122,7 @@ function openCreate() {
 function openEdit(row: any) {
   dialogMode.value = 'edit'
   editingId.value = row.id
-  // JSONB 字段要 stringify 以便 JSON 控件回填
-  const initial: Record<string, any> = { ...row }
-  if (initial.plotBeats && typeof initial.plotBeats !== 'string') {
-    initial.plotBeats = JSON.stringify(initial.plotBeats, null, 2)
-  }
-  if (initial.keyNodes && typeof initial.keyNodes !== 'string') {
-    initial.keyNodes = JSON.stringify(initial.keyNodes, null, 2)
-  }
-  dialogInitial.value = initial
+  dialogInitial.value = { ...row }
   dialogVisible.value = true
 }
 
@@ -159,16 +148,12 @@ async function onDelete(row: any) {
 async function onSubmit(form: Record<string, any>) {
   dialogRef.value?.setSubmitting(true)
   try {
-    // JSON 字段反序列化
+    // 空字符串 → null（避免后端 Long/Integer 反序列化失败）
     const payload: Record<string, any> = { ...form }
-    if (typeof payload.plotBeats === 'string' && payload.plotBeats.trim()) {
-      try { payload.plotBeats = JSON.parse(payload.plotBeats) }
-      catch { /* form 校验已拦截，仅兜底 */ }
-    }
-    if (typeof payload.keyNodes === 'string' && payload.keyNodes.trim()) {
-      try { payload.keyNodes = JSON.parse(payload.keyNodes) }
-      catch { /* form 校验已拦截，仅兜底 */ }
-    }
+    if (payload.projectId === '' || payload.projectId === undefined) payload.projectId = null
+    if (payload.totalChapters === '' || payload.totalChapters === undefined) payload.totalChapters = null
+    if (payload.totalVolumes === '' || payload.totalVolumes === undefined) payload.totalVolumes = null
+
     if (dialogMode.value === 'create') {
       await createMyOutline(payload)
       ElMessage.success('大纲创建成功')

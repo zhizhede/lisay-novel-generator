@@ -6,10 +6,10 @@
       :fetcher="listMyMaterials"
       :columns="[
         { prop: 'title', label: '素材名', width: 220, tooltip: true },
-        { prop: 'category', label: '分类', width: 140 },
-        { prop: 'mime', label: '类型', width: 120 },
+        { prop: 'type', label: '类型', width: 120 },
         { prop: 'projectId', label: '所属项目', width: 100 },
         { prop: 'keywords', label: '关键词', tooltip: true },
+        { prop: 'visibility', label: '可见性', width: 90 },
         { prop: 'status', label: '状态', width: 80 },
       ]"
       :generatable="true"
@@ -30,7 +30,7 @@
       :mode="dialogMode"
       :fields="fields"
       :initial="dialogInitial"
-      :width="'720px'"
+      :width="'760px'"
       @submit="onSubmit"
     />
 
@@ -78,25 +78,56 @@ const detailRow = ref<Record<string, any> | null>(null)
 const genVisible = ref(false)
 const genTargetId = ref<number | null>(null)
 
-const CATEGORY_OPTIONS = [
-  { value: 'SETTING', label: '设定' },
+// 后端 NovelMaterialDO.type 枚举（与 init-200-material-tables.sql 对齐）：
+// CHARACTER/SCENE/PLOT/FORESHADOW/WORLDBUILDING/DIALOGUE/QUOTE/SETTING/ITEM/MAGIC_SCROLL/WEAPON
+// 之前前端用 CATEGORY_OPTIONS（SETTING/WORLDBUILDING/PLOT/DIALOGUE/ITEM/REFERENCE/NOTE）
+// 是错误的：① 字段名后端叫 type 不是 category ② 枚举值错配（REFERENCE/NOTE 不在 DO 中）
+const TYPE_OPTIONS = [
+  { value: 'CHARACTER', label: '角色档案' },
+  { value: 'SCENE', label: '场景' },
+  { value: 'PLOT', label: '剧情片段' },
+  { value: 'FORESHADOW', label: '伏笔' },
   { value: 'WORLDBUILDING', label: '世界观' },
-  { value: 'PLOT', label: '剧情' },
   { value: 'DIALOGUE', label: '对白' },
+  { value: 'QUOTE', label: '引用' },
+  { value: 'SETTING', label: '设定' },
   { value: 'ITEM', label: '物品' },
-  { value: 'REFERENCE', label: '参考资料' },
-  { value: 'NOTE', label: '笔记' },
+  { value: 'MAGIC_SCROLL', label: '魔法卷轴' },
+  { value: 'WEAPON', label: '武器' },
 ]
+
+const SOURCE_TYPE_OPTIONS = [
+  { value: 'MANUAL', label: '手动录入' },
+  { value: 'AI_GENERATE', label: 'AI 生成' },
+  { value: 'NOVEL_PARSE', label: '小说解析' },
+  { value: 'IMPORT', label: '外部导入' },
+]
+
+const VISIBILITY_OPTIONS = [
+  { value: 0, label: '私有' },
+  { value: 1, label: '项目内可见' },
+  { value: 2, label: '公开' },
+]
+
+// 自动生成业务 code：MAT- + 13 位时间戳（与后端 partial unique index WHERE deleted=0 兼容）
+function generateCode(): string {
+  const ts = Date.now().toString(36).toUpperCase()
+  const rand = Math.floor(Math.random() * 1296).toString(36).toUpperCase().padStart(3, '0')
+  return `MAT-${ts}${rand}`
+}
 
 // Bug 3 修复：payload / keywords 改为 textarea 控件（普通文本），
 // 后端 NovelMaterialService 会自动做 JSON 包装：自然文本 → `{"text": "..."}`，
 // 多关键词（逗号分隔）→ `JSON.stringify(["k1", "k2"])`。
 const fields = [
+  { name: 'code', label: '素材编码', type: 'input', required: true, maxLength: 64, placeholder: '留空将自动生成（MAT-XXXXX）', tooltip: '业务唯一编码，不可重复' },
   { name: 'title', label: '素材名', type: 'input', required: true, maxLength: 256 },
-  { name: 'category', label: '分类', type: 'select', options: CATEGORY_OPTIONS, required: true },
+  { name: 'type', label: '素材类型', type: 'select', options: TYPE_OPTIONS, required: true },
   { name: 'projectId', label: '所属项目 ID', type: 'number', min: 1, placeholder: '可选' },
-  { name: 'mime', label: 'MIME 类型', type: 'input', maxLength: 64, placeholder: '如：text/plain、application/json' },
-  { name: 'sourceUrl', label: '来源 URL', type: 'input', maxLength: 512, placeholder: '可选' },
+  { name: 'summary', label: '简短描述', type: 'textarea', maxLength: 500, rows: 2, placeholder: '一句话说明这个素材的用途（可选）' },
+  { name: 'sourceType', label: '来源类型', type: 'select', options: SOURCE_TYPE_OPTIONS, defaultValue: 'MANUAL' },
+  { name: 'sourceRef', label: '来源引用', type: 'input', maxLength: 256, placeholder: '如：本地路径 / URL / 解析任务 ID' },
+  { name: 'visibility', label: '可见性', type: 'select', options: VISIBILITY_OPTIONS, defaultValue: 1 },
   { name: 'keywords', label: '关键词（逗号分隔）', type: 'textarea', maxLength: 1000, rows: 2, placeholder: '如：奇幻, 主角, 主线（自动转 JSON 数组）' },
   { name: 'payload', label: '素材内容（自然文本）', type: 'textarea', maxLength: 20000, rows: 8, placeholder: '直接写文字即可，后端自动包成 JSON' },
 ] satisfies FieldSchema[]
@@ -124,10 +155,12 @@ function openCreate() {
   dialogMode.value = 'create'
   editingId.value = null
   dialogInitial.value = {
+    code: generateCode(),
     title: '',
-    category: 'NOTE',
+    type: 'SETTING',
     projectId: null,
-    mime: 'text/plain',
+    sourceType: 'MANUAL',
+    visibility: 1,
   }
   dialogVisible.value = true
 }
@@ -169,6 +202,10 @@ async function onSubmit(form: Record<string, any>) {
   dialogRef.value?.setSubmitting(true)
   try {
     const payload: Record<string, any> = { ...form }
+    // code 留空时自动生成（编辑模式下保留原值即可）
+    if (!payload.code) {
+      payload.code = generateCode()
+    }
     if (typeof payload.payload === 'string' && payload.payload.trim()) {
       try { payload.payload = JSON.parse(payload.payload) }
       catch { /* 校验已兜底 */ }
@@ -177,11 +214,15 @@ async function onSubmit(form: Record<string, any>) {
       try { payload.keywords = JSON.parse(payload.keywords) }
       catch { /* 校验已兜底 */ }
     }
+    // projectId 留空字符串转 null
+    if (payload.projectId === '' || payload.projectId === undefined) {
+      payload.projectId = null
+    }
     if (dialogMode.value === 'create') {
       await createMyMaterial(payload)
       ElMessage.success('素材创建成功')
     } else if (editingId.value != null) {
-      await updateMyMaterial(editingId.value, { ...form })
+      await updateMyMaterial(editingId.value, payload)
       ElMessage.success('素材保存成功')
     }
     dialogRef.value?.close()

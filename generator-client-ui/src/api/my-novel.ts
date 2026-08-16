@@ -62,7 +62,10 @@ function streamPost(
   onError: (err: Error) => void,
 ): () => void {
   const ctrl = new AbortController()
-  fetch(url, {
+  // 注意：原生 fetch 不走 axios baseURL='/api'，必须手动补前缀，让 vite proxy 转发到后端
+  // 之前 4 个调用点都漏了 /api，导致 404 + Content-Length: 0
+  const fullUrl = url.startsWith('/api/') ? url : `/api${url.startsWith('/') ? url : '/' + url}`
+  fetch(fullUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(form),

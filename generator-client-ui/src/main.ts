@@ -15,6 +15,9 @@ import './assets/main.css'
 const app = createApp(App)
 const pinia = createPinia()
 app.use(pinia)
+// Element Plus 全量注册：所有 <el-*> 组件由这里提供，不再走按需 import，
+// 避免首次访问新组件时触发 vite "optimized dependencies changed. reloading"。
+app.use(ElementPlus)
 app.use(router)
 app.mount('#app')
 

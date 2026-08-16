@@ -38,8 +38,11 @@ class DefaultParseEventPublisherTest {
         logMapper = mock(NovelParseLogMapper.class);
         sequenceManager = mock(ParseEventSequenceManager.class);
         sseRegistry = mock(ParseSseRegistry.class);
+        // 2026-08-16: 注入 Primary ObjectMapper（带 ToStringSerializer for Long）替代裸 new ObjectMapper()。
+        // 测试环境用裸 ObjectMapper，断言只验证写入动作不验证 payload 序列化内容。
+        com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
 
-        publisher = new DefaultParseEventPublisher(logMapper, sequenceManager, sseRegistry);
+        publisher = new DefaultParseEventPublisher(mapper, logMapper, sequenceManager, sseRegistry);
 
         // mock 序号管理器返回递增序号
         when(sequenceManager.nextSequenceNo(anyLong())).thenReturn(1L, 2L, 3L, 4L, 5L, 6L, 7L);

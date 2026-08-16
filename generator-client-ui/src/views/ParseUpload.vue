@@ -28,7 +28,9 @@ const router = useRouter()
 // ──── 项目列表 ────
 interface Project {
   id: number
-  name: string
+  // 修复：后端 NovelProjectDO 字段是 title，不是 name
+  title?: string
+  name?: string
 }
 const projects = ref<Project[]>([])
 const projectId = ref<number | null>(null)
@@ -237,7 +239,7 @@ const fileSizeText = computed(() => {
       <el-form label-width="120px">
         <el-form-item label="项目">
           <el-select v-model="projectId" placeholder="选择关联项目" style="width: 100%;">
-            <el-option v-for="p in projects" :key="p.id" :label="p.name" :value="p.id" />
+            <el-option v-for="p in projects" :key="p.id" :label="p.title || p.name || `项目 #${p.id}`" :value="p.id" />
           </el-select>
         </el-form-item>
         <el-form-item label="TXT 文件">

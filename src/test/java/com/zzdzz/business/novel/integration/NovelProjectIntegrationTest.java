@@ -109,6 +109,25 @@ class NovelProjectIntegrationTest {
         }
     }
 
+    /** 工具：构造完整 NovelProjectCreateFormReq（含 @NotBlank/@Min 校验的必填字段）。
+     *
+     * <p>背景：{@link NovelProjectCreateFormReq} 的 {@code genre / targetChapterCount /
+     * targetWordCount} 都有 @NotBlank 或 @Min 校验，缺一即抛 2000。
+     * <p>雪花 ID 时代这些校验不严格（雪花主键兼容），测试只填 code+title 能跑；
+     * AUTO_INCREMENT 时代表单校验保持不变，但测试如果不补齐字段就会 2000。
+     * <p>统一抽这个 helper 让所有测试只需关注"自己真正想验证的字段"（title/description 等）。
+     */
+    private NovelProjectCreateFormReq buildForm(String code, String title) {
+        NovelProjectCreateFormReq form = new NovelProjectCreateFormReq();
+        form.setCode(code);
+        form.setTitle(title);
+        form.setGenre("玄幻");
+        form.setTargetChapterCount(100);
+        form.setTargetWordCount(200000);
+        form.setDescription("测试描述");
+        return form;
+    }
+
     private HttpHeaders adminHeader() {
         HttpHeaders h = new HttpHeaders();
         h.add("Authorization", "Bearer mock-admin");
@@ -168,9 +187,7 @@ class NovelProjectIntegrationTest {
     @DisplayName("POST /admin/novel/projects 重复 code → 业务异常 2002")
     void shouldRejectDuplicateCode() throws Exception {
         String code = "test-dup-" + System.currentTimeMillis();
-        NovelProjectCreateFormReq form = new NovelProjectCreateFormReq();
-        form.setCode(code);
-        form.setTitle("第一次创建");
+        NovelProjectCreateFormReq form = buildForm(code, "第一次创建");
         createAndExtractId(form);
 
         // 第二次同 code 应失败
@@ -189,9 +206,7 @@ class NovelProjectIntegrationTest {
     @DisplayName("GET /admin/novel/projects → 200 + 列表包含新建项目")
     void shouldList() throws Exception {
         String code = "test-list-" + System.currentTimeMillis();
-        NovelProjectCreateFormReq form = new NovelProjectCreateFormReq();
-        form.setCode(code);
-        form.setTitle("列表测试");
+        NovelProjectCreateFormReq form = buildForm(code, "列表测试");
         createAndExtractId(form);
 
         ResponseEntity<String> resp = rest.exchange(
@@ -208,9 +223,8 @@ class NovelProjectIntegrationTest {
     @DisplayName("GET /admin/novel/projects/{id} → 200 + 全字段")
     void shouldGetDetail() throws Exception {
         String code = "test-get-" + System.currentTimeMillis();
-        NovelProjectCreateFormReq form = new NovelProjectCreateFormReq();
-        form.setCode(code);
-        form.setTitle("详情测试");
+        NovelProjectCreateFormReq form = buildForm(code, "详情测试");
+        // 显式覆写 description，让 GET 断言含独特字串（避免被 helper 默认值混淆）
         form.setDescription("详情描述字段");
         long id = createAndExtractId(form);
 
@@ -243,9 +257,7 @@ class NovelProjectIntegrationTest {
     void shouldUpdateWithOptimisticLock() throws Exception {
         // create
         String code = "test-update-" + System.currentTimeMillis();
-        NovelProjectCreateFormReq form = new NovelProjectCreateFormReq();
-        form.setCode(code);
-        form.setTitle("更新前");
+        NovelProjectCreateFormReq form = buildForm(code, "更新前");
         long id = createAndExtractId(form);
 
         int versionBefore = mapper.selectById(id).getVersion();
@@ -276,9 +288,7 @@ class NovelProjectIntegrationTest {
     @DisplayName("PUT 非法状态流转（草稿 0 → 已校对 3）→ 业务异常 6201")
     void shouldRejectInvalidStatusTransition() throws Exception {
         String code = "test-badtrans-" + System.currentTimeMillis();
-        NovelProjectCreateFormReq form = new NovelProjectCreateFormReq();
-        form.setCode(code);
-        form.setTitle("非法流转");
+        NovelProjectCreateFormReq form = buildForm(code, "非法流转");
         long id = createAndExtractId(form);
 
         NovelProjectUpdateFormReq updateForm = new NovelProjectUpdateFormReq();

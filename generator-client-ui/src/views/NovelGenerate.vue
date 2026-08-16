@@ -78,7 +78,8 @@ async function loadProjects() {
     if (projects.value.length === 1) {
       // 单项目 → 自动选中（避免空数据卡死）
       projectId.value = projects.value[0].id
-      projectName.value = projects.value[0].name
+      // 修复：NovelProjectDO 字段是 title（不是 name）
+      projectName.value = projects.value[0]?.title || projects.value[0]?.name || ''
     }
   } catch (e) {
     console.error('[QuickGen] loadProjects 失败：', e)
@@ -114,7 +115,8 @@ onMounted(loadProjects)
 watch(projectId, (val) => {
   if (val) {
     const p = projects.value.find((x) => x.id === val)
-    projectName.value = p?.name || ''
+    // 修复：NovelProjectDO 字段是 title（不是 name）
+    projectName.value = p?.title || p?.name || ''
     outlineId.value = null
     chapterOutlineId.value = null
     if (kind.value === 'chapter-outline' || kind.value === 'chapter') {
@@ -149,16 +151,23 @@ async function ensureProject(): Promise<number> {
   } catch {
     throw new Error('请先创建项目')
   }
-  const name = `我的新项目 - ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`
+  // 修复：后端 NovelProjectCreateFormReq 字段是 code + title + genre，
+  // 旧版用 name 不存在 + genre='通用' 后端 Size(max=32) 虽合法但语义不当，
+  // 自动生成的 code 需要全局唯一（partial unique index WHERE deleted=0）
+  const now = new Date()
+  const ts = now.toISOString().slice(0, 16).replace('T', '-')
+  const title = `我的新项目 - ${ts}`
+  const code = `PRJ-${now.getTime().toString(36).toUpperCase()}`
   const form = {
-    name,
-    genre: '通用',
+    code,
+    title,
+    genre: 'GENERIC',
     description: '由一键 AI 生成向导自动创建',
   }
   const resp: any = await createMyProject(form)
   const id = resp?.data?.id ?? resp?.id
   if (!id) throw new Error('创建项目失败')
-  ElMessage.success(`已创建项目「${name}」`)
+  ElMessage.success(`已创建项目「${title}」`)
   await loadProjects()
   projectId.value = id
   return id
@@ -168,11 +177,15 @@ async function ensureOutline(pid: number): Promise<number> {
   if (outlineId.value) return outlineId.value
   // 自动建一个空大纲
   const title = `自动大纲 - ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`
+  // 修复：后端 NovelOutlineCreateFormReq 用 structureType（不是 structureJson），
+  // 且取值必须匹配 @Pattern(regexp = "tree|flat")，旧值 THREE_ACT 等会被 400 拒绝。
+  // status 字段不在 FormReq 内，会被 Jackson 静默丢弃。
   const resp: any = await createMyOutline({
     projectId: pid,
     title,
-    structureJson: '{}',
-    status: 0,
+    structureType: 'flat',
+    totalChapters: 30,
+    totalVolumes: 0,
   })
   const id = resp?.data?.id ?? resp?.id
   if (!id) throw new Error('创建大纲失败')
@@ -184,20 +197,21 @@ async function ensureOutline(pid: number): Promise<number> {
 
 async function ensureChapterOutline(pid: number, oid: number): Promise<number> {
   if (chapterOutlineId.value) return chapterOutlineId.value
-  // 自动建一个空细纲
-  const title = `自动细纲 - ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`
-  // my-novel.ts 里没有 createMyChapterOutline —— 通过 chapter 创建时由 chapter 端间接创建细纲
-  // 这里简化：细纲本身就是 chapter 的预览，调用 createMyChapter 之前用 listMyChapterOutlines 占位
-  // 真实做法应该通过服务端 chapter 创建时一并建；为简单起见，直接返回 oid 让用户后续关联
-  // TODO P4: 增加 client 端细纲独立创建端点
+  // 修复：原实现直接把 outlineId 当作 chapterOutlineId 占位，
+  // 但 novel_outline / novel_chapter_outline 是两张表，主键在不同 ID 空间，
+  // 把 outlineId 写到 chapter_outline 字段会触发外键 / 类型不匹配。
+  //
+  // 后端当前没有独立的 chapter-outline POST API（只有 generate-stream 与 resume-stream），
+  // 所以这里采取更安全的策略：
+  //   1. 尝试加载已有的细纲列表并选用第一个
+  //   2. 如果没有，提示用户先在「细纲库」手工创建或在「一键 AI 生成」中先选「细纲」kind 生成一个
+  //   3. 不再静默用 outlineId 占位写入
   await loadChapterOutlines(pid, oid)
   if (chapterOutlines.value.length > 0) {
     chapterOutlineId.value = chapterOutlines.value[0].id
     return chapterOutlineId.value
   }
-  // 没现成的细纲就返回 oid 占位，下游 chapter 创建接口会处理
-  chapterOutlineId.value = oid
-  return oid
+  throw new Error('当前大纲下还没有细纲。请先去「细纲库」创建细纲，或在「一键 AI 生成」中先选「细纲」类型生成一个')
 }
 
 // ──────────── 主流程 ────────────
@@ -206,11 +220,13 @@ const canNext = computed(() => {
   if (step.value === 1) return !!projectId.value && !!kind.value
   if (step.value === 2) {
     if (!userInput.value.trim()) return false
-    if (kind.value === 'chapter-outline' || kind.value === 'chapter') {
-      return !!outlineId.value
-    }
+    // 修复：原逻辑里 'chapter' 在第一处 (chapter-outline || chapter) 就 return 了，
+    // 导致第二个 'chapter' 检查是死代码，从来没校验 chapterOutlineId。
     if (kind.value === 'chapter') {
-      return !!chapterOutlineId.value
+      return !!outlineId.value && !!chapterOutlineId.value
+    }
+    if (kind.value === 'chapter-outline') {
+      return !!outlineId.value
     }
     return true
   }
@@ -236,26 +252,37 @@ async function nextStep() {
       } else if (kind.value === 'chapter') {
         const oid = await ensureOutline(pid)
         const coid = await ensureChapterOutline(pid, oid)
-        // 创章节
+        // 创章节 —— 修复：后端 NovelChapterCreateFormReq 字段：
+        //   projectId(NotNull), chapterNo(NotNull,1~99999), title(NotBlank),
+        //   chapterOutlineId(opt), volumeId(opt), content(opt), currentVersionTag(opt)
+        // 旧调用发 outlineId + status 这两个字段后端 FormReq 都没有（被 Jackson 丢弃），
+        // 同时缺了必填的 chapterNo，后端 jakarta.validation 会抛 400。
         const chapterTitle = userInput.value.slice(0, 50) || `章节 - ${Date.now()}`
         const chResp: any = await createMyChapter({
           projectId: pid,
-          outlineId: oid,
           chapterOutlineId: coid,
+          chapterNo: 1,
           title: chapterTitle,
           content: '',
-          status: 0,
         })
         const cid = chResp?.data?.id ?? chResp?.id
         if (!cid) throw new Error('创建章节失败')
         targetId = cid
       } else {
         // material
+        // 修复：后端 MaterialCreateFormReq 必填 code + title + type，
+        // 旧调用 category（错误字段名）+ content（FormReq 实际是 summary/payload）
+        // 会被 400 拒绝。
+        const ts = Date.now().toString(36).toUpperCase()
+        const rand = Math.floor(Math.random() * 1296).toString(36).toUpperCase().padStart(3, '0')
         const matResp: any = await createMyMaterial({
           projectId: pid,
-          category: 'setting',
-          title: userInput.value.slice(0, 50) || `素材 - ${Date.now()}`,
-          content: '',
+          code: `MAT-${ts}${rand}`,
+          title: userInput.value.slice(0, 50) || `素材 - ${ts}`,
+          type: 'SETTING',
+          summary: userInput.value.slice(0, 500),
+          sourceType: 'AI_GENERATE',
+          visibility: 1,
         })
         targetId = matResp?.data?.id ?? matResp?.id
         if (!targetId) throw new Error('创建素材失败')
@@ -341,7 +368,7 @@ function goCreateProject() {
             <el-option
               v-for="p in projects"
               :key="p.id"
-              :label="`${p.name}${p.genre ? ' [' + p.genre + ']' : ''}`"
+              :label="`${p.title || p.name}${p.genre ? ' [' + p.genre + ']' : ''}`"
               :value="p.id"
             />
             <template #empty>
@@ -409,14 +436,17 @@ function goCreateProject() {
         <el-form-item v-if="kind === 'chapter' && outlineId" label="所属细纲" required>
           <el-select
             v-model="chapterOutlineId"
-            placeholder="选已有细纲，或留空自动建"
+            placeholder="必须先有细纲，请到「细纲库」创建或在第 1 步先选「细纲」类型生成一个"
             filterable
             clearable
             style="width: 100%"
           >
             <el-option v-for="co in chapterOutlines" :key="co.id" :label="co.title" :value="co.id" />
           </el-select>
-          <div class="field-tip">留空则自动创建空细纲（标题含时间戳）</div>
+          <div class="field-tip">
+            当前大纲下的细纲列表（后端暂无独立细纲 CRUD API，只能从「细纲库」手工新建或先选「细纲」类型生成一个）。
+            没有细纲时将无法生成章节正文。
+          </div>
         </el-form-item>
 
         <el-form-item label="主题 / 上下文" required>

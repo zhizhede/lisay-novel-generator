@@ -62,8 +62,8 @@ class CharacterProfileStreamControllerTest {
         schemaValidator = mock(SchemaValidator.class);
         objectMapper = new ObjectMapper();
 
-        // 反射构造 controller（@RequiredArgsConstructor 注入 skillEngine + schemaValidator）
-        controller = new CharacterProfileStreamController(skillEngine, schemaValidator);
+        // 反射构造 controller（@RequiredArgsConstructor 注入 skillEngine + schemaValidator + objectMapper）
+        controller = new CharacterProfileStreamController(skillEngine, schemaValidator, objectMapper);
     }
 
     // ─────────────────────────────────────────────────────────────

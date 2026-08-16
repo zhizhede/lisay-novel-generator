@@ -14,18 +14,13 @@
 # (不写则继承 application.yml 的 PostgreSQL 配置)
 
 # 让 Spring 自动执行 DDL（test 环境首次运行建表；后续 noop）
+# 2026-08-16: 雪花 → AUTO_INCREMENT 改造后，PG schema 由 scripts/reset-pg-and-init.py 一次性
+# 加载完整 init-* + migrate-* 脚本（按自然数排序），后续测试 mode=never 跳过 DDL 避免重复执行。
+# 注意：本机开发者请先跑 `python scripts/reset-pg-and-init.py` 重建 PG schema。
 spring:
   sql:
     init:
-      mode: always
-      continue-on-error: true
-      schema-locations:
-        - classpath:db/init/init-100-novel-tables.sql
-        - classpath:db/init/init-200-material-tables.sql
-        - classpath:db/init/init-300-workflow-tables.sql
-        - classpath:db/init/init-350-novel-parse-tables.sql
-        - classpath:db/migrate/init-355-add-parse-outline-id.sql
-        - classpath:db/migrate/init-356-add-parse-job-times.sql
+      mode: never
 
 # ============================================================
 # AI 段：测试专用 mock 配置（避免调真实 LLM）
