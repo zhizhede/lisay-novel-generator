@@ -31,7 +31,7 @@ import java.util.List;
  *   <li>DELETE /{id}        → soft delete</li>
  * </ul>
  *
- * <p>权限：{@code ai:client-model:test}（复用）。
+ * <p>权限：{@code novel:my-ai-chat:invoke}（AI 对话实验室入口权限，init-140 §1 已绑给 USER/VIP）。
  */
 @RestController
 @RequestMapping("/api/client/ai/chat/session")
@@ -41,25 +41,25 @@ public class ClientChatSessionController {
     private final ChatSessionService chatSessionService;
 
     @PostMapping
-    @RequiresPermission("ai:client-model:test")
+    @RequiresPermission("novel:my-ai-chat:invoke")
     public Result<ChatSessionVO> create(@Valid @RequestBody ChatSessionCreateFormReq req) {
         return Result.success(chatSessionService.create(req));
     }
 
     @GetMapping
-    @RequiresPermission("ai:client-model:test")
+    @RequiresPermission("novel:my-ai-chat:invoke")
     public Result<List<ChatSessionListItemVO>> list() {
         return Result.success(chatSessionService.list());
     }
 
     @GetMapping("/{id}")
-    @RequiresPermission("ai:client-model:test")
+    @RequiresPermission("novel:my-ai-chat:invoke")
     public Result<ChatSessionVO> detail(@PathVariable Long id) {
         return Result.success(chatSessionService.detail(id));
     }
 
     @DeleteMapping("/{id}")
-    @RequiresPermission("ai:client-model:test")
+    @RequiresPermission("novel:my-ai-chat:invoke")
     public Result<Void> delete(@PathVariable Long id) {
         chatSessionService.delete(id);
         return Result.success(null);

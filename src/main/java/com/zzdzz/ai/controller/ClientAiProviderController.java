@@ -46,7 +46,7 @@ public class ClientAiProviderController {
 
     /** 当前用户可见 Provider（全局 + 本人私有）—— 用户给 Model 创建时选 Provider 用。 */
     @GetMapping
-    @RequiresPermission("ai:client-provider:list")
+    @RequiresPermission("ai:provider:list")
     public Result<List<AiProviderVO>> list() {
         Long uid = UserContext.getUserId();
         if (uid == null) {
@@ -57,7 +57,7 @@ public class ClientAiProviderController {
 
     /** 详情（仅本人私有）。 */
     @GetMapping("/{providerCode}")
-    @RequiresPermission("ai:client-provider:list")
+    @RequiresPermission("ai:provider:list")
     public Result<AiProviderVO> get(@PathVariable String providerCode) {
         Long uid = UserContext.getUserId();
         if (uid == null) {
@@ -74,7 +74,7 @@ public class ClientAiProviderController {
 
     /** 创建私有 Provider。 */
     @PostMapping
-    @RequiresPermission("ai:client-provider:create")
+    @RequiresPermission("ai:provider:create")
     public Result<Long> create(@Valid @RequestBody AiProviderFormReq req) {
         Long uid = UserContext.getUserId();
         if (uid == null) {
@@ -85,7 +85,7 @@ public class ClientAiProviderController {
 
     /** 更新私有 Provider。 */
     @PutMapping("/{providerCode}")
-    @RequiresPermission("ai:client-provider:update")
+    @RequiresPermission("ai:provider:update")
     public Result<Boolean> update(@PathVariable String providerCode,
                                   @Valid @RequestBody AiProviderFormReq req) {
         Long uid = UserContext.getUserId();
@@ -98,7 +98,7 @@ public class ClientAiProviderController {
 
     /** 软删除私有 Provider。 */
     @DeleteMapping("/{providerCode}")
-    @RequiresPermission("ai:client-provider:delete")
+    @RequiresPermission("ai:provider:delete")
     public Result<Boolean> delete(@PathVariable String providerCode) {
         Long uid = UserContext.getUserId();
         if (uid == null) {

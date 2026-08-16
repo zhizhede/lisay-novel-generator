@@ -41,7 +41,7 @@ import java.util.List;
  * </ul>
  * Controller 不再直接操作 cache —— 全部由 AOP 拦截注解方法自动完成。
  *
- * <p>权限码：{@code ai:client-model:test}（复用已有 client-model 权限组）。
+ * <p>权限码：{@code novel:my-ai-chat:invoke}（AI 对话实验室入口，init-140 §1 已绑给 USER/VIP）。
  */
 @Slf4j
 @RestController
@@ -67,7 +67,7 @@ public class ClientChatController {
      * </ol>
      */
     @PostMapping("/invoke")
-    @RequiresPermission("ai:client-model:test")
+    @RequiresPermission("novel:my-ai-chat:invoke")
     public Result<ChatInvokeVO> invoke(@Valid @RequestBody ChatInvokeFormReq req) {
         Long uid = UserContext.getUserId();
         if (uid == null) {

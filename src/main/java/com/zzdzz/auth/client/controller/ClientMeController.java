@@ -11,6 +11,8 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Client 端"我的权限码"接口（避免与 ClientController.me() 路径冲突）。
@@ -27,6 +29,7 @@ public class ClientMeController {
     /** 当前用户所有启用的 client 端权限码（去重 + 排序）。 */
     @GetMapping("/permissions")
     public Result<List<String>> myPermissions() {
-        return Result.success(clientMeService.getMyPermissionCodes());
+        Set<String> codes = clientMeService.getMyPermissionCodes();
+        return Result.success(codes.stream().sorted().collect(Collectors.toList()));
     }
 }

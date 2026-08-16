@@ -71,8 +71,11 @@ public class ClientAuthService {
      */
     @Transactional(rollbackFor = Exception.class)
     public void register(RegisterReq req) {
-        // 1. 确认密码一致性（前端校验后端兜底）
-        if (!req.getPassword().equals(req.getConfirmPassword())) {
+        // 1. 先解密两个密码（RSA 开启时前端传密文），再比较一致性（前端校验后端兜底）
+        //    注意：不能直接对密文 equals —— RSA 随机填充会让两次加密同一明文产生不同密文
+        String plainPassword = passwordUtil.decryptInput(req.getPassword());
+        String plainConfirm = passwordUtil.decryptInput(req.getConfirmPassword());
+        if (plainPassword == null || !plainPassword.equals(plainConfirm)) {
             throw new BizException(ResultCode.PASSWORD_NOT_MATCH);
         }
 
@@ -85,10 +88,10 @@ public class ClientAuthService {
             throw new BizException(ResultCode.CLIENT_USER_ALREADY_EXISTS);
         }
 
-        // 3. 插入用户（密码 BCrypt，昵称默认 = 用户名）
+        // 3. 插入用户（密码 BCrypt 哈希明文，昵称默认 = 用户名）
         ClientUserDO user = new ClientUserDO();
         user.setUsername(req.getUsername());
-        user.setPasswordHash(passwordUtil.hash(req.getPassword()));
+        user.setPasswordHash(passwordUtil.hash(plainPassword));
         user.setNickname(req.getUsername());
         user.setStatus((short) 1); // 启用
         try {

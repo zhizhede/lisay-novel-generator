@@ -38,13 +38,13 @@ public class ClientChatMessageController {
     private final ChatMessageService chatMessageService;
 
     @PostMapping("/append")
-    @RequiresPermission("ai:client-model:test")
+    @RequiresPermission("novel:my-ai-chat:invoke")
     public Result<ChatMessageVO> append(@Valid @RequestBody ChatMessageCreateFormReq req) {
         return Result.success(chatMessageService.append(req));
     }
 
     @GetMapping("/{sessionId}")
-    @RequiresPermission("ai:client-model:test")
+    @RequiresPermission("novel:my-ai-chat:invoke")
     public Result<List<ChatMessageVO>> list(@PathVariable Long sessionId) {
         return Result.success(chatMessageService.list(sessionId));
     }
