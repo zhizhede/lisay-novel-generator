@@ -126,12 +126,13 @@ public class AdminUserManageService {
         if (req.getPassword() == null || req.getPassword().isBlank()) {
             throw new BizException(ResultCode.BAD_REQUEST, "创建用户必须提供初始密码");
         }
+        String plainPassword = passwordUtil.decryptInput(req.getPassword());
 
         if ("ADMIN".equals(req.getUserType())) {
             ensureAdminUsernameUnique(req.getUsername(), null);
             AdminUserDO u = new AdminUserDO();
             u.setUsername(req.getUsername());
-            u.setPasswordHash(passwordUtil.hash(req.getPassword()));
+            u.setPasswordHash(passwordUtil.hash(plainPassword));
             u.setNickname(req.getNickname());
             u.setEmail(req.getEmail());
             u.setPhone(req.getPhone());
@@ -145,7 +146,7 @@ public class AdminUserManageService {
             ensureClientUsernameUnique(req.getUsername(), null);
             ClientUserDO u = new ClientUserDO();
             u.setUsername(req.getUsername());
-            u.setPasswordHash(passwordUtil.hash(req.getPassword()));
+            u.setPasswordHash(passwordUtil.hash(plainPassword));
             u.setNickname(req.getNickname());
             u.setEmail(req.getEmail());
             u.setPhone(req.getPhone());
@@ -175,7 +176,7 @@ public class AdminUserManageService {
                 u.setStatus(req.getStatus().shortValue());
             }
             if (req.getPassword() != null && !req.getPassword().isBlank()) {
-                u.setPasswordHash(passwordUtil.hash(req.getPassword()));
+                u.setPasswordHash(passwordUtil.hash(passwordUtil.decryptInput(req.getPassword())));
                 refreshTokenService.revokeAll(id, "ADMIN");
             }
             // updatedBy/updateTime 由 MetaObjectHandler 自动填充
@@ -191,7 +192,7 @@ public class AdminUserManageService {
             u.setPhone(req.getPhone());
             if (req.getStatus() != null) u.setStatus(req.getStatus().shortValue());
             if (req.getPassword() != null && !req.getPassword().isBlank()) {
-                u.setPasswordHash(passwordUtil.hash(req.getPassword()));
+                u.setPasswordHash(passwordUtil.hash(passwordUtil.decryptInput(req.getPassword())));
                 refreshTokenService.revokeAll(id, "CLIENT");
             }
             clientUserMapper.updateById(u);

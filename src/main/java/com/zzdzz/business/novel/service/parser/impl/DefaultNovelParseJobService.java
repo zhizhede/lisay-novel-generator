@@ -157,7 +157,7 @@ public class DefaultNovelParseJobService implements NovelParseJobService {
     /**
      * 保存上传文件 + 创建 job 记录。
      *
-     * @return jobId（Snowflake）
+     * @return jobId（AUTO 自增主键）
      */
     long saveToTempFile(MultipartFile file, Long projectId, Long userId) {
         try {

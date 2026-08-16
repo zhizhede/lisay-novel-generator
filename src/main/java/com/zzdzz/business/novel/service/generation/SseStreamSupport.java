@@ -32,7 +32,38 @@ public final class SseStreamSupport {
     /** 默认 SSE 超时：5 分钟（足够 4 万字章节生成）。 */
     public static final long DEFAULT_TIMEOUT_MILLIS = 5L * 60_000L;
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    /**
+     * 静态 ObjectMapper —— 默认走 fallback（裸 new），不继承 JacksonConfig 的
+     * Long→String 序列化规则。新版本启动后由
+     * {@link SseStreamSupportConfigurer} 调 {@link #bindObjectMapper(ObjectMapper)}
+     * 改写为 Spring 注入的 Primary ObjectMapper，从而让 SSE payload 中的
+     * 雪花 ID 自动序列化为 String，避免前端 JS Number 19 位精度截断。
+     *
+     * <p>用 {@code volatile} 保证多线程可见性：SSE 推送可能在业务线程跑，
+     * Configurer 注入时其他线程需要立刻看到更新。
+     *
+     * <p>保留 fallback 非 Spring 场景下也能跑（理论上不会触发，但防御性兜底）。
+     */
+    private static volatile ObjectMapper MAPPER = newFallback();
+
+    private static ObjectMapper newFallback() {
+        return new ObjectMapper();
+    }
+
+    /**
+     * 由 Spring 容器启动期 Configurer 调用，注入 JacksonConfig 的 Primary ObjectMapper。
+     * 必须是 idempotent 的（重复绑定以最后一次为准，因为父容器可能重启）。
+     *
+     * @param m Spring 注入的 Primary ObjectMapper；若传 null 则忽略，保留当前值。
+     */
+    public static void bindObjectMapper(ObjectMapper m) {
+        if (m == null) {
+            log.warn("[SSE] bindObjectMapper 收到 null，保留当前 MAPPER");
+            return;
+        }
+        MAPPER = m;
+        log.info("[SSE] SseStreamSupport 已绑定 Spring Primary ObjectMapper，雪花 ID 将自动序列化为 String");
+    }
 
     /**
      * 创建 SseEmitter（默认超时）。

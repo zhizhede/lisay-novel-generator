@@ -24,7 +24,7 @@ import lombok.Setter;
 @TableName("material_category")
 public class MaterialCategoryDO extends BaseAuditEntity {
 
-    @TableId(type = IdType.ASSIGN_ID)
+    @TableId(type = IdType.AUTO)
     private Long id;
 
     /** 业务 code（CHARACTER/SCENE/PLOT/FORESHADOW/...） */

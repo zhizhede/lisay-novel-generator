@@ -85,6 +85,7 @@ public class EntitySchemaValidator implements ApplicationRunner {
             "com.zzdzz.business.novel.persistence.entity.NovelChapterDO",
             "com.zzdzz.business.novel.persistence.entity.NovelChapterVersionDO",
             "com.zzdzz.business.novel.persistence.entity.NovelChapterOutlineDO",
+            "com.zzdzz.business.novel.persistence.entity.NovelMaterialDO",
             "com.zzdzz.business.novel.persistence.entity.NovelEventLogDO",
             // ai 域（ai_skill_definition 等历史已验证合规）
             "com.zzdzz.ai.persistence.entity.AiSkillDefinitionDO",

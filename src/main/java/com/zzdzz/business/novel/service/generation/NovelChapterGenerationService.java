@@ -12,7 +12,6 @@ import com.zzdzz.business.novel.persistence.mapper.NovelChapterVersionMapper;
 import com.zzdzz.common.result.ResultCode;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -25,7 +24,9 @@ import java.util.Map;
  *   <li>状态机推进 chapter: 0/5 → 1 (GENERATING) → 2 (GENERATED) | 5 (FAILED)</li>
  *   <li>每生成一次创建新 chapter_version 快照（不覆盖历史）</li>
  *   <li>chapter.current_version_id + current_version_tag + word_count 同步更新</li>
- *   <li>事务由本 Service 加 {@code @Transactional}（继承模板方法基类不带事务的设计）</li>
+ *   <li>本方法<b>不加</b> {@code @Transactional}：AI 调用是分钟级长任务，外层事务会
+ *       造成长事务占用连接 + "生成中/失败"状态随回滚而丢失；改为逐条自动提交，
+ *       由 {@link GenerationTimeoutRecoveryService} 兜底超时恢复。</li>
  * </ol>
  *
  * <p><b>多版本语义</b>：
@@ -64,7 +65,6 @@ public class NovelChapterGenerationService extends AbstractGenerationService<Nov
     /**
      * 业务方法：生成章节正文（同步阻塞，V1）。
      */
-    @Transactional
     public ChapterGenResp generateChapter(ChapterGenReq req) {
         long start = System.currentTimeMillis();
         ChapterGenResp resp = generate(req);

@@ -12,7 +12,6 @@ import com.zzdzz.business.novel.persistence.mapper.NovelChapterOutlineMapper;
 import com.zzdzz.common.result.ResultCode;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -60,7 +59,6 @@ public class NovelChapterOutlineGenerationService
     /**
      * 业务方法：生成章节细纲（同步阻塞）。
      */
-    @Transactional
     public ChapterOutlineGenResp generateChapterOutline(ChapterOutlineGenReq req) {
         long start = System.currentTimeMillis();
         ChapterOutlineGenResp resp = generate(req);

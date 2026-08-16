@@ -14,7 +14,9 @@ import com.zzdzz.business.novel.persistence.mapper.NovelChapterOutlineMapper;
 import com.zzdzz.business.novel.persistence.mapper.NovelChapterVersionMapper;
 import com.zzdzz.business.novel.persistence.mapper.NovelMaterialMapper;
 import com.zzdzz.business.novel.persistence.mapper.NovelOutlineMapper;
+import com.zzdzz.common.context.UserContext;
 import com.zzdzz.common.exception.BizException;
+import com.zzdzz.common.persistence.entity.BaseAuditEntity;
 import com.zzdzz.common.result.ResultCode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -96,6 +98,30 @@ public class StreamedGenerationService {
         return emitter;
     }
 
+    /**
+     * 归属校验（防越权）：client 用户只能操作自己创建的实体，admin（权限全开）跳过。
+     *
+     * <p>背景：生成链路此前用 {@code selectById} 直接加载实体，<b>不校验
+     * {@code createdBy}</b>，导致用户 A 传用户 B 的 targetId 即可覆盖 B 的小说内容
+     * （与 CRUD 链路的 {@code getByCreator} 校验不一致，属高危越权）。
+     *
+     * <p>校验失败时向 emitter 推送 error 事件并返回 {@code false}，调用方直接 return。
+     *
+     * @param entity       已加载的实体（含 {@code createdBy}）
+     * @param emitter      SSE 通道
+     * @param accessDenied 无权限时使用的业务错误码
+     * @return true=通过；false=已推送 error 事件，调用方应直接 return
+     */
+    private boolean assertOwnership(BaseAuditEntity entity, SseEmitter emitter, ResultCode accessDenied) {
+        Long userId = UserContext.getUserId();
+        if (userId != null && !UserContext.isAdmin()
+                && (entity.getCreatedBy() == null || !userId.equals(entity.getCreatedBy()))) {
+            SseStreamSupport.sendError(emitter, accessDenied.getCode() + " " + accessDenied.getMessage());
+            return false;
+        }
+        return true;
+    }
+
     // ─────────────────────────────────────────────────────────────
     // 4 个流式方法（支持续写 + 落库）
     // ─────────────────────────────────────────────────────────────
@@ -106,6 +132,7 @@ public class StreamedGenerationService {
             SseStreamSupport.sendError(emitter, "章节不存在: " + req.getTargetId());
             return;
         }
+        if (!assertOwnership(chapter, emitter, ResultCode.NOVEL_CHAPTER_ACCESS_DENIED)) return;
         chapter.setStatus((short) 1);
         chapterMapper.updateById(chapter);
 
@@ -146,6 +173,7 @@ public class StreamedGenerationService {
             SseStreamSupport.sendError(emitter, "细纲不存在: " + req.getTargetId());
             return;
         }
+        if (!assertOwnership(outline, emitter, ResultCode.NOVEL_CHAPTER_OUTLINE_ACCESS_DENIED)) return;
         outline.setStatus((short) 1);
         chapterOutlineMapper.updateById(outline);
 
@@ -182,6 +210,7 @@ public class StreamedGenerationService {
             SseStreamSupport.sendError(emitter, "大纲不存在: " + req.getTargetId());
             return;
         }
+        if (!assertOwnership(outline, emitter, ResultCode.NOVEL_OUTLINE_ACCESS_DENIED)) return;
         outline.setStatus((short) 1);
         outlineMapper.updateById(outline);
 
@@ -226,6 +255,7 @@ public class StreamedGenerationService {
                 SseStreamSupport.sendError(emitter, "素材不存在: " + materialId);
                 return;
             }
+            if (!assertOwnership(material, emitter, ResultCode.NOVEL_MATERIAL_ACCESS_DENIED)) return;
         } else {
             // 新建：创建空行
             material = new NovelMaterialDO();

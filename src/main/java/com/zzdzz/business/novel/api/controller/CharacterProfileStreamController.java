@@ -3,6 +3,7 @@ package com.zzdzz.business.novel.api.controller;
 import com.zzdzz.ai.skill.engine.SkillEngine;
 import com.zzdzz.ai.skill.engine.SkillStreamObserver;
 import com.zzdzz.ai.skill.model.SkillRequest;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.zzdzz.business.novel.api.form.CharacterProfileStreamRequest;
 import com.zzdzz.business.novel.api.vo.CharacterProfileStreamResult;
 import com.zzdzz.business.novel.common.SchemaValidator;
@@ -84,6 +85,7 @@ public class CharacterProfileStreamController extends BaseController {
 
     private final SkillEngine skillEngine;
     private final SchemaValidator schemaValidator;
+    private final ObjectMapper objectMapper;
 
     @PostMapping(value = "/generate-stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter generateStream(@Valid @RequestBody CharacterProfileStreamRequest req) {
@@ -251,7 +253,7 @@ public class CharacterProfileStreamController extends BaseController {
         vars.put("level", req.getLevel());
         vars.put("workOrigin", req.getWorkOrigin());
         try {
-            String raw = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(contextLayers);
+            String raw = objectMapper.writeValueAsString(contextLayers);
             // SkillEngine vars 单值上限 2000。每层摘要到 ≤ 500 字符防止注入失败
             if (raw.length() > 2000) {
                 StringBuilder sb = new StringBuilder("{");
@@ -282,7 +284,7 @@ public class CharacterProfileStreamController extends BaseController {
             // P4 D-14 真数据 E2E 修复：data 改成 JSON 字符串 + APPLICATION_JSON，
             // 避免 Spring 找 LinkedHashMap converter 失败导致整个 SSE 流崩
             String payload = (data instanceof String) ? (String) data
-                    : new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(data);
+                    : objectMapper.writeValueAsString(data);
             emitter.send(SseEmitter.event()
                     .name(eventName)
                     .id(String.valueOf(System.nanoTime()))

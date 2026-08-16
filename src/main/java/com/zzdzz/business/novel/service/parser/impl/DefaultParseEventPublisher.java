@@ -46,8 +46,11 @@ import java.util.Set;
 @ConditionalOnMissingBean(name = "customParseEventPublisher")
 public class DefaultParseEventPublisher implements ParseEventPublisher {
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
-
+    // 2026-08-16: 不再用 new ObjectMapper()（裸 new 不带 Long→String 规则，写 DB 时
+    // chapterId 等 Long 字段会被序列化为数字形式，ParseSseReplayService 重放时前端
+    // Number() 解析会丢精度）。改为注入 Spring 的 Primary ObjectMapper（带 ToStringSerializer
+    // for Long），保证 payload 写 DB 就是 String 形式 chapterId。
+    private final ObjectMapper mapper;
     private final NovelParseLogMapper logMapper;
     private final ParseEventSequenceManager sequenceManager;
     private final ParseSseRegistry sseRegistry;
@@ -162,7 +165,7 @@ public class DefaultParseEventPublisher implements ParseEventPublisher {
     private String serializePayload(Map<String, Object> payload) {
         if (payload == null) return "{}";
         try {
-            return MAPPER.writeValueAsString(payload);
+            return mapper.writeValueAsString(payload);
         } catch (Exception e) {
             log.warn("[ParseEvent] payload 序列化失败", e);
             return "{}";
