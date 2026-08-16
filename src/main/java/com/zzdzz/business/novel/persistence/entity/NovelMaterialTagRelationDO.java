@@ -15,7 +15,7 @@ import lombok.Setter;
 @TableName("material_tag_relation")
 public class NovelMaterialTagRelationDO extends BaseAuditEntity {
 
-    @TableId(type = IdType.ASSIGN_ID)
+    @TableId(type = IdType.AUTO)
     private Long id;
 
     /** 素材 id */

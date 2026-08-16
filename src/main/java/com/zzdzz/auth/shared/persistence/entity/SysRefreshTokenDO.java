@@ -25,7 +25,7 @@ import java.time.OffsetDateTime;
 @TableName("sys_refresh_token")
 public class SysRefreshTokenDO extends BaseAuditEntity {
 
-    @TableId(type = IdType.ASSIGN_ID)
+    @TableId(type = IdType.AUTO)
     private Long id;
     private Long userId;
     /** 用户类型：ADMIN / CLIENT */

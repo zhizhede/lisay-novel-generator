@@ -28,7 +28,7 @@ import java.time.OffsetDateTime;
 @TableName("ai_chat_session")
 public class ChatSessionDO extends BaseAuditEntity implements Serializable {
 
-    @TableId(type = IdType.ASSIGN_ID)
+    @TableId(type = IdType.AUTO)
     Long id;
 
     /** 当前用户 ID（多设备同步的隔离键）。 */

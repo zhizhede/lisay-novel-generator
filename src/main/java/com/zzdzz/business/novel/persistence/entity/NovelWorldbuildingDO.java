@@ -32,7 +32,7 @@ import lombok.Setter;
 @TableName("novel_worldbuilding")
 public class NovelWorldbuildingDO extends BaseAuditEntity {
 
-    @TableId(type = IdType.ASSIGN_ID)
+    @TableId(type = IdType.AUTO)
     private Long id;
 
     /** 所属项目 ID */

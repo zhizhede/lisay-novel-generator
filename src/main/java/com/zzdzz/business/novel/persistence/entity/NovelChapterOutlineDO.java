@@ -25,7 +25,7 @@ import lombok.Setter;
 @TableName("novel_chapter_outline")
 public class NovelChapterOutlineDO extends BaseAuditEntity {
 
-    @TableId(type = IdType.ASSIGN_ID)
+    @TableId(type = IdType.AUTO)
     private Long id;
 
     /** 所属项目 ID */

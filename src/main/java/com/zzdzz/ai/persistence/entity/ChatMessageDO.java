@@ -29,7 +29,7 @@ import java.time.OffsetDateTime;
 @TableName("ai_chat_message")
 public class ChatMessageDO extends BaseAuditEntity implements Serializable {
 
-    @TableId(type = IdType.ASSIGN_ID)
+    @TableId(type = IdType.AUTO)
     Long id;
 
     /** 所属会话 ID。 */

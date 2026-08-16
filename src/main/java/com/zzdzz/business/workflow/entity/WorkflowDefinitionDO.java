@@ -28,7 +28,7 @@ import lombok.Setter;
 @TableName("workflow_definition")
 public class WorkflowDefinitionDO extends BaseAuditEntity {
 
-    @TableId(type = IdType.ASSIGN_ID)
+    @TableId(type = IdType.AUTO)
     private Long id;
 
     /** 业务 code（novel-outline-workflow / novel-full-generation / ...） */

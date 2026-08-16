@@ -24,7 +24,7 @@ import lombok.Setter;
 @TableName("novel_parse_character")
 public class NovelParseCharacterDO extends BaseAuditEntity {
 
-    @TableId(type = IdType.ASSIGN_ID)
+    @TableId(type = IdType.AUTO)
     private Long id;
 
     /** 关联解析任务 id */

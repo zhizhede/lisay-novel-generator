@@ -39,7 +39,7 @@ import java.util.List;
 @TableName(value = "ai_skill_definition", autoResultMap = true)
 public class AiSkillDefinitionDO extends BaseAuditEntity {
 
-    @TableId(type = IdType.ASSIGN_ID)
+    @TableId(type = IdType.AUTO)
     private Long id;
 
     private String code;

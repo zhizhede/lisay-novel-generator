@@ -28,7 +28,7 @@ import java.time.OffsetDateTime;
 @TableName("novel_parse_chapter_rag")
 public class NovelParseChapterRagDO extends BaseAuditEntity {
 
-    @TableId(type = IdType.ASSIGN_ID)
+    @TableId(type = IdType.AUTO)
     private Long id;
 
     /** 关联解析任务 id */

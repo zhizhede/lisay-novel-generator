@@ -41,7 +41,7 @@ import lombok.Setter;
 @TableName("novel_event_log")
 public class NovelEventLogDO extends BaseAuditEntity {
 
-    @TableId(type = IdType.ASSIGN_ID)
+    @TableId(type = IdType.AUTO)
     private Long id;
 
     /** 项目 ID（业务侧 §15 V1 必做：所有事件按项目隔离） */

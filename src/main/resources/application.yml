@@ -59,7 +59,10 @@ mybatis-plus:
     log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
   global-config:
     db-config:
-      id-type: ASSIGN_ID
+      # 2026-08-16: 与 51 个 DO 的 @TableId(ASSIGN_ID) → AUTO 同步改造。
+      # 开发期单库场景下雪花 ID 会导致前端 JS Number 19 位精度截断，
+      # 改用 AUTO_INCREMENT（PG: IDENTITY 列）后，前端 Number 安全。
+      id-type: AUTO
       logic-delete-field: deleted
       logic-delete-value: 1
       logic-not-delete-value: 0

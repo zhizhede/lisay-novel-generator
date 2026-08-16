@@ -15,7 +15,7 @@ import lombok.Setter;
 @TableName("sys_admin_permission")
 public class AdminPermissionDO extends BaseAuditEntity {
 
-    @TableId(type = IdType.ASSIGN_ID)
+    @TableId(type = IdType.AUTO)
     private Long id;
     private String code;
     private String name;

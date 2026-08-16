@@ -28,7 +28,7 @@ import lombok.Setter;
 @TableName("novel_chapter_version")
 public class NovelChapterVersionDO extends BaseAuditEntity {
 
-    @TableId(type = IdType.ASSIGN_ID)
+    @TableId(type = IdType.AUTO)
     private Long id;
 
     /** 所属章节 ID */

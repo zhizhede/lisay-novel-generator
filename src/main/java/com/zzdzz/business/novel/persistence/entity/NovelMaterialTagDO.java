@@ -15,7 +15,7 @@ import lombok.Setter;
 @TableName("material_tag")
 public class NovelMaterialTagDO extends BaseAuditEntity {
 
-    @TableId(type = IdType.ASSIGN_ID)
+    @TableId(type = IdType.AUTO)
     private Long id;
 
     /** 业务 code（英文 slug） */

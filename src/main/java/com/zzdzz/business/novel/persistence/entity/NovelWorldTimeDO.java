@@ -20,7 +20,7 @@ import lombok.Setter;
 @TableName("novel_world_time")
 public class NovelWorldTimeDO extends BaseAuditEntity {
 
-    @TableId(type = IdType.ASSIGN_ID)
+    @TableId(type = IdType.AUTO)
     private Long id;
 
     /** 所属项目 ID（冗余字段，便于按项目过滤） */

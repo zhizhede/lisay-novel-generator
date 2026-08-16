@@ -20,7 +20,7 @@ import lombok.Setter;
 @TableName("novel_world_races")
 public class NovelWorldRacesDO extends BaseAuditEntity {
 
-    @TableId(type = IdType.ASSIGN_ID)
+    @TableId(type = IdType.AUTO)
     private Long id;
 
     /** 所属项目 ID */

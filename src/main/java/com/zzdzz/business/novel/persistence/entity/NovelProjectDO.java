@@ -25,7 +25,7 @@ import lombok.Setter;
 @TableName("novel_project")
 public class NovelProjectDO extends BaseAuditEntity {
 
-    @TableId(type = IdType.ASSIGN_ID)
+    @TableId(type = IdType.AUTO)
     private Long id;
 
     /** 项目代码（业务唯一，URL slug） */

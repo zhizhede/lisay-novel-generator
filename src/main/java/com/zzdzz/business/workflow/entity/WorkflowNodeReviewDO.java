@@ -26,7 +26,7 @@ import java.time.OffsetDateTime;
 @TableName("workflow_node_review")
 public class WorkflowNodeReviewDO extends BaseAuditEntity {
 
-    @TableId(type = IdType.ASSIGN_ID)
+    @TableId(type = IdType.AUTO)
     private Long id;
 
     /** 外键→workflow_node_instance.id */

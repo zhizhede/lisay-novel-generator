@@ -37,7 +37,7 @@ import java.time.OffsetDateTime;
 @TableName("novel_parse_job")
 public class NovelParseJobDO extends BaseAuditEntity {
 
-    @TableId(type = IdType.ASSIGN_ID)
+    @TableId(type = IdType.AUTO)
     private Long id;
 
     /** 关联项目 id */

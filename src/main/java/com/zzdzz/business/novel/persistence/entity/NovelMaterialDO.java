@@ -22,7 +22,7 @@ import java.time.OffsetDateTime;
 @TableName("material")
 public class NovelMaterialDO extends BaseAuditEntity {
 
-    @TableId(type = IdType.ASSIGN_ID)
+    @TableId(type = IdType.AUTO)
     private Long id;
 
     /** 业务 code */
@@ -61,8 +61,21 @@ public class NovelMaterialDO extends BaseAuditEntity {
     /** 可见性：0=PRIVATE 1=PROJECT 2=PUBLIC */
     private Short visibility;
 
-    /** 业务状态：0=草稿 1=已审核 2=已归档 */
+    /**
+     * 生成状态机（0-5，与章节/细纲/大纲一致）：
+     * <ul>
+     *   <li>0=草稿</li>
+     *   <li>1=生成中（Skill 在跑，前端显示 spinner）</li>
+     *   <li>2=已生成（AI 输出成功，可人工校对）</li>
+     *   <li>3=已校对（人工审阅通过，未发布）</li>
+     *   <li>4=已发布（最终态，{@code content} 锁定）</li>
+     *   <li>5=生成失败（详见 errorMessage，可重生成）</li>
+     * </ul>
+     */
     private Short status;
+
+    /** 生成失败错误信息（status=5 时填） */
+    private String errorMessage;
 
     /** 使用次数 */
     private Integer useCount;
