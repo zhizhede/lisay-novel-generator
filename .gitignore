@@ -87,6 +87,8 @@ generator-*/coverage/
 generator-*/.cache/
 generator-*/.vite/
 generator-*/.nuxt/
+# 根目录 vite 缓存（误在项目根跑 vite 时残留）
+/.vite/
 generator-*/.next/
 generator-*/auto-imports.d.ts
 generator-*/components.d.ts
