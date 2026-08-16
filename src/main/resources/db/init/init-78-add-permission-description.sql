@@ -20,4 +20,20 @@ ALTER TABLE sys_admin_permission
 ALTER TABLE sys_client_permission
     ADD COLUMN IF NOT EXISTS description VARCHAR(255);
 
+-- 2026-08-16: 雪花 → AUTO_INCREMENT 改造同步补 type 列。
+-- migrate-21 用 'CLIENT'/'ADMIN' 区分管理端 vs 客户端权限类型。
+ALTER TABLE sys_admin_permission
+    ADD COLUMN IF NOT EXISTS type VARCHAR(16) NOT NULL DEFAULT 'ADMIN';
+
+ALTER TABLE sys_client_permission
+    ADD COLUMN IF NOT EXISTS type VARCHAR(16) NOT NULL DEFAULT 'CLIENT';
+
+-- 2026-08-16: 雪花 → AUTO_INCREMENT 改造同步补 version 列（init-130/140 的 INSERT 用了它）。
+-- MP 乐观锁字段，所有权限表统一加上，保持与 BaseAuditEntity 6 字段一致。
+ALTER TABLE sys_admin_permission
+    ADD COLUMN IF NOT EXISTS version INTEGER NOT NULL DEFAULT 0;
+
+ALTER TABLE sys_client_permission
+    ADD COLUMN IF NOT EXISTS version INTEGER NOT NULL DEFAULT 0;
+
 DO $$ BEGIN RAISE NOTICE 'init-82 OK (description column added to both permission tables)'; END $$;

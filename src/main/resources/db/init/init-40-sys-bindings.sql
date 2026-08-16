@@ -76,11 +76,11 @@ VALUES
     (3003, 2, 203, NOW())
 ON CONFLICT DO NOTHING;
 
--- Client sample accounts (dev only, plain text - P2-SEC deferred to BCrypt)
+-- Client sample accounts (password: 123456 BCrypt hash strength 10)
 INSERT INTO sys_client_user (id, username, password_hash, nickname, email, status, last_login_time, create_time, update_time, deleted)
 VALUES
-    (1, 'user', '123456', 'test user', 'user@example.com', 1, NULL, NOW(), NOW(), 0),
-    (2, 'vip',  '123456', 'VIP user',  'vip@example.com',  1, NULL, NOW(), NOW(), 0)
+    (1, 'user', '$2b$10$HakK99RtyWbWGwB1TdCIv.tGaJnZHkNBdwGFiZ3aGFiA9DJ.7vdAa', 'test user', 'user@example.com', 1, NULL, NOW(), NOW(), 0),
+    (2, 'vip',  '$2b$10$HakK99RtyWbWGwB1TdCIv.tGaJnZHkNBdwGFiZ3aGFiA9DJ.7vdAa', 'VIP user',  'vip@example.com',  1, NULL, NOW(), NOW(), 0)
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO sys_client_user_role (id, user_id, role_id, create_time)
