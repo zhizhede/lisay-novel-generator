@@ -47,8 +47,8 @@ CREATE TABLE IF NOT EXISTS sys_user (
     create_time     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     update_time     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     deleted SMALLINT     NOT NULL DEFAULT 0,
-    created_by      VARCHAR(64),
-    updated_by      VARCHAR(64)
+    created_by      BIGINT,
+    updated_by      BIGINT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uk_sys_user_type_username_active
     ON sys_user (user_type, username) WHERE deleted = 0;
@@ -75,8 +75,8 @@ CREATE TABLE IF NOT EXISTS sys_role (
     create_time TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     update_time TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     deleted SMALLINT     NOT NULL DEFAULT 0,
-    created_by  VARCHAR(64),
-    updated_by  VARCHAR(64)
+    created_by  BIGINT,
+    updated_by  BIGINT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uk_sys_role_code_active
     ON sys_role (code) WHERE deleted = 0;
@@ -100,8 +100,8 @@ CREATE TABLE IF NOT EXISTS sys_permission (
     create_time TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     update_time TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     deleted SMALLINT     NOT NULL DEFAULT 0,
-    created_by  VARCHAR(64),
-    updated_by  VARCHAR(64)
+    created_by  BIGINT,
+    updated_by  BIGINT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uk_sys_permission_code_active
     ON sys_permission (code) WHERE deleted = 0;
@@ -121,8 +121,8 @@ CREATE TABLE IF NOT EXISTS sys_user_role (
     create_time TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     update_time TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     deleted SMALLINT NOT NULL DEFAULT 0,
-    created_by VARCHAR(64),
-    updated_by VARCHAR(64)
+    created_by BIGINT,
+    updated_by BIGINT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uk_sys_user_role_active
     ON sys_user_role (user_id, role_id) WHERE deleted = 0;
@@ -144,8 +144,8 @@ CREATE TABLE IF NOT EXISTS sys_role_permission (
     create_time TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     update_time TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     deleted SMALLINT NOT NULL DEFAULT 0,
-    created_by VARCHAR(64),
-    updated_by VARCHAR(64)
+    created_by BIGINT,
+    updated_by BIGINT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uk_sys_role_permission_active
     ON sys_role_permission (role_id, permission_id) WHERE deleted = 0;

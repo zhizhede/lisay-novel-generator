@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS ai_audit_log (
     trace_id            VARCHAR(64)  NOT NULL,
     skill_code          VARCHAR(64)  NOT NULL,
     user_id             BIGINT,
+    guest_id            VARCHAR(64),
     user_type           VARCHAR(16),
     session_id          VARCHAR(64),
     prompt_chars        INTEGER     NOT NULL DEFAULT 0,
