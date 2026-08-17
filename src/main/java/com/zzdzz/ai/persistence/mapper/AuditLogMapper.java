@@ -29,13 +29,13 @@ public interface AuditLogMapper extends BaseMapper<AuditLogDO> {
      */
     @Insert("""
             INSERT INTO ai_audit_log (
-                trace_id, skill_code, user_id, user_type, session_id,
+                trace_id, skill_code, user_id, guest_id, user_type, session_id,
                 prompt_chars, response_chars,
                 prompt_tokens_est, completion_tokens, total_tokens,
                 model_used, latency_ms,
                 success, error_code, error_message, invoked_at
             ) VALUES (
-                #{traceId}, #{skillCode}, #{userId}, #{userType}, #{sessionId},
+                #{traceId}, #{skillCode}, #{userId}, #{guestId}, #{userType}, #{sessionId},
                 #{promptChars}, #{responseChars},
                 #{promptTokensEst}, #{completionTokens}, #{totalTokens},
                 #{modelUsed}, #{latencyMs},

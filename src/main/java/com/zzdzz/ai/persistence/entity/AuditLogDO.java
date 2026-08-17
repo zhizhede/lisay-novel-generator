@@ -44,7 +44,10 @@ public class AuditLogDO {
     /** 调用方用户 ID（来自 InvokeRequest.userId）。 */
     private Long userId;
 
-    /** 用户类型：ADMIN / CLIENT。 */
+    /** 匿名设备身份（前端 localStorage 持久化 UUID，user_id 为空时填写）。 */
+    private String guestId;
+
+    /** 用户类型：ADMIN / CLIENT / ANON。 */
     private String userType;
 
     /** 会话 ID（预留 P2 多轮会话）。 */

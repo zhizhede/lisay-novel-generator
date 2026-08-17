@@ -32,7 +32,10 @@ public class SkillRequest {
     /** 可选：调用方用户 ID（用于日志与限流） */
     Long userId;
 
-    /** 可选：用户类型 ADMIN / CLIENT（用于审计分析） */
+    /** 可选：匿名设备身份（前端 localStorage 持久化 UUID，userId 为空时填写，用于审计） */
+    String guestId;
+
+    /** 可选：用户类型 ADMIN / CLIENT / ANON（用于审计分析） */
     String userType;
 
     /** 可选：MDC traceId 透传（外部已有则复用，没则引擎内生成） */

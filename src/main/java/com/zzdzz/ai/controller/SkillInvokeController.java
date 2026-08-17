@@ -15,6 +15,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -45,7 +46,8 @@ public class SkillInvokeController extends BaseController {
     private final InputLengthGuard guard;
 
     @PostMapping("/invoke")
-    public Result<InvokeResponse> invoke(@Valid @RequestBody InvokeRequest req) {
+    public Result<InvokeResponse> invoke(@Valid @RequestBody InvokeRequest req,
+                                         @RequestHeader(value = "X-Guest-Id", required = false) String guestId) {
         // 1. 输入防护
         guard.check(req);
 
@@ -61,9 +63,12 @@ public class SkillInvokeController extends BaseController {
             MDC.put(AiConstants.MDC_KEY_TRACE_ID, traceId);
         }
 
-        // 3. 当前用户上下文（可能未登录 — 公开 Skill 容错）
+        // 3. 当前用户上下文（可能未登录 — 匿名开放 Skill 调用）
         Long userId = safeGet(UserContext::getUserId);
         String userType = safeGet(UserContext::getUserType);
+        if (userId == null) {
+            userType = "ANON";
+        }
 
         SkillRequest skillReq = SkillRequest.builder()
                 .skillCode(req.getSkillCode())
@@ -71,6 +76,7 @@ public class SkillInvokeController extends BaseController {
                 .vars(req.getVars())
                 .sessionId(req.getSessionId())
                 .userId(userId)
+                .guestId(userId == null ? guestId : null)
                 .userType(userType)
                 .traceId(traceId)
                 .build();

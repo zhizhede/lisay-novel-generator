@@ -253,6 +253,7 @@ public class SkillEngine {
         a.setTraceId(resp.getTraceId() != null ? resp.getTraceId() : "n/a");
         a.setSkillCode(resp.getSkillCode());
         a.setUserId(req.getUserId());
+        a.setGuestId(req.getGuestId());
         a.setUserType(req.getUserType());
         a.setSessionId(req.getSessionId());
         a.setPromptChars(req.getUserInput() == null ? 0 : req.getUserInput().length());
