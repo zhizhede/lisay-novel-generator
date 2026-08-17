@@ -8,7 +8,7 @@ import com.zzdzz.business.novel.service.parser.NovelParseJobService;
 import com.zzdzz.business.novel.service.parser.internal.ChapterInstruction;
 import com.zzdzz.business.novel.service.parser.internal.ParseSseRegistry;
 import com.zzdzz.business.novel.service.parser.internal.ParseSseReplayService;
-import com.zzdzz.common.annotation.RequiresPermission;
+import com.zzdzz.common.annotation.RequireLogin;
 import com.zzdzz.common.exception.BizException;
 import com.zzdzz.common.result.Result;
 import com.zzdzz.common.result.ResultCode;
@@ -60,7 +60,7 @@ public class ClientNovelParseController {
     // ───── 启动解析（multipart 上传） ─────
 
     @PostMapping("/parse")
-    @RequiresPermission("novel:parser:start")
+    @RequireLogin
     public Result<Long> parse(
             @RequestParam("file") MultipartFile file,
             @RequestParam("projectId") Long projectId,
@@ -88,7 +88,7 @@ public class ClientNovelParseController {
     // ───── 查询详情 ─────
 
     @GetMapping("/{jobId}")
-    @RequiresPermission("novel:parser:get")
+    @RequireLogin
     public Result<ParseJobDetailDTO> get(@PathVariable Long jobId) {
         return Result.success(jobService.getJobDetail(jobId));
     }
@@ -96,7 +96,7 @@ public class ClientNovelParseController {
     // ───── SSE 订阅 + 断线重放 ─────
 
     @GetMapping(value = "/{jobId}/stream", produces = org.springframework.http.MediaType.TEXT_EVENT_STREAM_VALUE)
-    @RequiresPermission("novel:parser:stream")
+    @RequireLogin
     public SseEmitter stream(
             @PathVariable Long jobId,
             @RequestParam(value = "lastSequenceNo", defaultValue = "0") Long lastSequenceNo
@@ -128,7 +128,7 @@ public class ClientNovelParseController {
     // ───── 提交审核指令 ─────
 
     @PostMapping("/{jobId}/review")
-    @RequiresPermission("novel:parser:review")
+    @RequireLogin
     public Result<String> review(
             @PathVariable Long jobId,
             @RequestBody ChapterInstruction instruction
@@ -143,7 +143,7 @@ public class ClientNovelParseController {
     // ───── 用户确认（推下一阶段） ─────
 
     @PostMapping("/{jobId}/confirm")
-    @RequiresPermission("novel:parser:confirm")
+    @RequireLogin
     public Result<Void> confirm(@PathVariable Long jobId) {
         reviewService.confirm(jobId);
         return Result.success();
@@ -152,7 +152,7 @@ public class ClientNovelParseController {
     // ───── 任务列表 ─────
 
     @GetMapping
-    @RequiresPermission("novel:parser:list")
+    @RequireLogin
     public Result<List<ParseJobDetailDTO>> list(
             @RequestParam(value = "projectId", required = false) Long projectId,
             @RequestParam(value = "page", defaultValue = "1") int page,
@@ -164,7 +164,7 @@ public class ClientNovelParseController {
     // ───── 软删除（仅 COMPLETED / FAILED 可删，运行中任务必须先 cancel 或等待完成） ─────
 
     @DeleteMapping("/{jobId}")
-    @RequiresPermission("novel:parser:delete")
+    @RequireLogin
     public Result<Void> delete(@PathVariable Long jobId) {
         jobService.deleteJob(jobId);
         return Result.success();
@@ -179,7 +179,7 @@ public class ClientNovelParseController {
     //   响应: 立即返回 200，LLM 调用在线程池异步执行，通过 SSE chapter_retry 事件回推
 
     @PostMapping("/{jobId}/chapters/{chapterId}/retry-outline")
-    @RequiresPermission("novel:parser:retry-outline")
+    @RequireLogin
     public Result<Void> retryOutline(
             @PathVariable Long jobId,
             @PathVariable Long chapterId

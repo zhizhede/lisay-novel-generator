@@ -2,7 +2,7 @@ package com.zzdzz.ai.client.controller;
 
 import com.zzdzz.ai.skill.model.SkillDefinition;
 import com.zzdzz.ai.skill.registry.SkillRegistry;
-import com.zzdzz.common.annotation.RequiresPermission;
+import com.zzdzz.common.annotation.RequireLogin;
 import com.zzdzz.common.exception.BizException;
 import com.zzdzz.common.result.Result;
 import com.zzdzz.common.result.ResultCode;
@@ -36,7 +36,7 @@ public class ClientSkillController {
      * 列出所有 Skill code + name（轻量字典，列表页用）。
      */
     @GetMapping("/codes")
-    @RequiresPermission("novel:my-skill:list")
+    @RequireLogin
     public Result<List<SkillCodeVO>> listCodes() {
         List<SkillCodeVO> codes = skillRegistry.listCodes().stream()
                 .map(code -> {
@@ -59,7 +59,7 @@ public class ClientSkillController {
      * 查看单个 Skill 详情（含 systemPrompt 完整正文）。
      */
     @GetMapping("/{code}")
-    @RequiresPermission("novel:my-skill:list")
+    @RequireLogin
     public Result<SkillDetailVO> getSkill(@PathVariable String code) {
         SkillDefinition def;
         try {

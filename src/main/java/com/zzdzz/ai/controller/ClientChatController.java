@@ -21,6 +21,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -67,10 +68,12 @@ public class ClientChatController {
      * </ol>
      */
     @PostMapping("/invoke")
-    @RequiresPermission("novel:my-ai-chat:invoke")
-    public Result<ChatInvokeVO> invoke(@Valid @RequestBody ChatInvokeFormReq req) {
+    public Result<ChatInvokeVO> invoke(@Valid @RequestBody ChatInvokeFormReq req,
+                                       @RequestHeader(value = "X-Guest-Id", required = false) String guestId) {
         Long uid = UserContext.getUserId();
-        if (uid == null) {
+        // 匿名访问保护：匿名仅开放"单轮无上下文对话"（无 sessionId / 无私有 modelId），
+        // 带 sessionId（读他人历史）或 modelId（用私有模型）一律拦截。
+        if (uid == null && (req.getSessionId() != null || req.getModelId() != null)) {
             throw new BizException(ResultCode.UNAUTHORIZED);
         }
 
@@ -124,7 +127,7 @@ public class ClientChatController {
                 .messages(messages)
                 .temperature(req.getTemperature())
                 .maxTokens(req.getMaxTokens())
-                .user(String.valueOf(uid))
+                .user(uid == null ? null : String.valueOf(uid))
                 .build();
 
         LlmChatResult result;
@@ -173,7 +176,8 @@ public class ClientChatController {
             AuditLogDO audit = new AuditLogDO();
             audit.setTraceId(traceId);
             audit.setUserId(uid);
-            audit.setUserType("CLIENT");
+            audit.setGuestId(uid == null ? guestId : null);
+            audit.setUserType(uid == null ? "ANON" : "CLIENT");
             audit.setSkillCode("client.chat");
             audit.setPromptChars(req.getUserInput().length());
             audit.setResponseChars(result.getContent() == null ? 0 : result.getContent().length());

@@ -5,7 +5,7 @@ import com.zzdzz.ai.api.vo.AiModelVO;
 import com.zzdzz.ai.api.vo.ConnectivityTestResultVO;
 import com.zzdzz.ai.service.AiConfigConnectivityService;
 import com.zzdzz.ai.service.AiModelConfigService;
-import com.zzdzz.common.annotation.RequiresPermission;
+import com.zzdzz.common.annotation.RequireLogin;
 import com.zzdzz.common.context.UserContext;
 import com.zzdzz.common.exception.BizException;
 import com.zzdzz.common.result.Result;
@@ -51,7 +51,7 @@ public class ClientAiModelController {
 
     /** 可见 Model 列表（全局只读 + 本人私有可编辑）—— 双区块数据源。 */
     @GetMapping
-    @RequiresPermission("ai:model:list")
+    @RequireLogin
     public Result<List<AiModelVO>> list() {
         Long uid = UserContext.getUserId();
         if (uid == null) {
@@ -62,7 +62,7 @@ public class ClientAiModelController {
 
     /** 创建私有 Model。 */
     @PostMapping
-    @RequiresPermission("ai:model:create")
+    @RequireLogin
     public Result<Long> create(@Valid @RequestBody AiModelFormReq req) {
         Long uid = UserContext.getUserId();
         if (uid == null) {
@@ -73,7 +73,7 @@ public class ClientAiModelController {
 
     /** 修改本人私有 Model（SQL 强制 owner 过滤，非本人 → 4127）。 */
     @PutMapping("/{modelCode}")
-    @RequiresPermission("ai:model:update")
+    @RequireLogin
     public Result<Boolean> update(@PathVariable String modelCode,
                                   @Valid @RequestBody AiModelFormReq req) {
         Long uid = UserContext.getUserId();
@@ -86,7 +86,7 @@ public class ClientAiModelController {
 
     /** 软删除本人私有 Model。 */
     @DeleteMapping("/{modelCode}")
-    @RequiresPermission("ai:model:delete")
+    @RequireLogin
     public Result<Boolean> delete(@PathVariable String modelCode) {
         Long uid = UserContext.getUserId();
         if (uid == null) {
@@ -97,7 +97,7 @@ public class ClientAiModelController {
 
     /** 连通性测试（仅本人私有 Model；全局 Model 由 admin 在 /api/admin/ai/model/{id}/test 调用）。 */
     @PostMapping("/{modelId}/test")
-    @RequiresPermission("ai:model:test")
+    @RequireLogin
     public Result<ConnectivityTestResultVO> test(@PathVariable Long modelId) {
         Long uid = UserContext.getUserId();
         if (uid == null) {

@@ -3,7 +3,7 @@ package com.zzdzz.ai.controller;
 import com.zzdzz.ai.api.form.AiProviderFormReq;
 import com.zzdzz.ai.api.vo.AiProviderVO;
 import com.zzdzz.ai.service.AiProviderConfigService;
-import com.zzdzz.common.annotation.RequiresPermission;
+import com.zzdzz.common.annotation.RequireLogin;
 import com.zzdzz.common.context.UserContext;
 import com.zzdzz.common.exception.BizException;
 import com.zzdzz.common.result.Result;
@@ -46,7 +46,7 @@ public class ClientAiProviderController {
 
     /** 当前用户可见 Provider（全局 + 本人私有）—— 用户给 Model 创建时选 Provider 用。 */
     @GetMapping
-    @RequiresPermission("ai:provider:list")
+    @RequireLogin
     public Result<List<AiProviderVO>> list() {
         Long uid = UserContext.getUserId();
         if (uid == null) {
@@ -57,7 +57,7 @@ public class ClientAiProviderController {
 
     /** 详情（仅本人私有）。 */
     @GetMapping("/{providerCode}")
-    @RequiresPermission("ai:provider:list")
+    @RequireLogin
     public Result<AiProviderVO> get(@PathVariable String providerCode) {
         Long uid = UserContext.getUserId();
         if (uid == null) {
@@ -74,7 +74,7 @@ public class ClientAiProviderController {
 
     /** 创建私有 Provider。 */
     @PostMapping
-    @RequiresPermission("ai:provider:create")
+    @RequireLogin
     public Result<Long> create(@Valid @RequestBody AiProviderFormReq req) {
         Long uid = UserContext.getUserId();
         if (uid == null) {
@@ -85,7 +85,7 @@ public class ClientAiProviderController {
 
     /** 更新私有 Provider。 */
     @PutMapping("/{providerCode}")
-    @RequiresPermission("ai:provider:update")
+    @RequireLogin
     public Result<Boolean> update(@PathVariable String providerCode,
                                   @Valid @RequestBody AiProviderFormReq req) {
         Long uid = UserContext.getUserId();
@@ -98,7 +98,7 @@ public class ClientAiProviderController {
 
     /** 软删除私有 Provider。 */
     @DeleteMapping("/{providerCode}")
-    @RequiresPermission("ai:provider:delete")
+    @RequireLogin
     public Result<Boolean> delete(@PathVariable String providerCode) {
         Long uid = UserContext.getUserId();
         if (uid == null) {

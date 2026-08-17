@@ -6,7 +6,7 @@ import com.zzdzz.auth.client.persistence.mapper.ClientUserMapper;
 import com.zzdzz.auth.client.service.ClientAuthService;
 import com.zzdzz.auth.shared.cache.TokenCacheService;
 import com.zzdzz.auth.shared.service.SharedRefreshTokenService;
-import com.zzdzz.common.annotation.RequiresPermission;
+import com.zzdzz.common.annotation.RequireLogin;
 import com.zzdzz.common.context.UserContext;
 import com.zzdzz.common.exception.BizException;
 import com.zzdzz.common.jwt.JwtHeaderExtractor;
@@ -58,7 +58,7 @@ public class ClientController {
 
     /** 客户端小说列表（示例：受 @DataScope 控制，按 user_id 过滤） */
     @GetMapping("/novels")
-    @RequiresPermission("client:novel:list")
+    @RequireLogin
     public Result<List<String>> listMyNovels() {
         // TODO(真正的折纸): 接入小说业务表后，MyBatis-Plus + DataScope 会自动注入 user_id 过滤
         return Result.success(Collections.emptyList());

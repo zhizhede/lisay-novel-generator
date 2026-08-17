@@ -4,7 +4,7 @@ import com.zzdzz.ai.api.form.ChatSessionCreateFormReq;
 import com.zzdzz.ai.api.vo.ChatSessionListItemVO;
 import com.zzdzz.ai.api.vo.ChatSessionVO;
 import com.zzdzz.ai.service.ChatSessionService;
-import com.zzdzz.common.annotation.RequiresPermission;
+import com.zzdzz.common.annotation.RequireLogin;
 import com.zzdzz.common.result.Result;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -41,25 +41,25 @@ public class ClientChatSessionController {
     private final ChatSessionService chatSessionService;
 
     @PostMapping
-    @RequiresPermission("novel:my-ai-chat:invoke")
+    @RequireLogin
     public Result<ChatSessionVO> create(@Valid @RequestBody ChatSessionCreateFormReq req) {
         return Result.success(chatSessionService.create(req));
     }
 
     @GetMapping
-    @RequiresPermission("novel:my-ai-chat:invoke")
+    @RequireLogin
     public Result<List<ChatSessionListItemVO>> list() {
         return Result.success(chatSessionService.list());
     }
 
     @GetMapping("/{id}")
-    @RequiresPermission("novel:my-ai-chat:invoke")
+    @RequireLogin
     public Result<ChatSessionVO> detail(@PathVariable Long id) {
         return Result.success(chatSessionService.detail(id));
     }
 
     @DeleteMapping("/{id}")
-    @RequiresPermission("novel:my-ai-chat:invoke")
+    @RequireLogin
     public Result<Void> delete(@PathVariable Long id) {
         chatSessionService.delete(id);
         return Result.success(null);

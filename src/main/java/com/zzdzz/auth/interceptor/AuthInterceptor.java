@@ -84,8 +84,18 @@ public class AuthInterceptor implements HandlerInterceptor {
             return true;
         }
 
-        String token = jwtHeaderExtractor.extract(request)
-                .orElseThrow(() -> new BizException(ResultCode.UNAUTHORIZED));
+        String token = jwtHeaderExtractor.extract(request).orElse(null);
+
+        // ============ 0) 匿名放行：client 端无 token 直接放行 ============
+        // 匿名用户可访问 AI 对话等无状态能力；需要登录的接口由 @RequireLogin 切面兜底拦截。
+        // 注意：此处不调用 UserContext.set，UserContext.getUserId() 保持 null。
+        if (token == null && path.startsWith("/api/client/")) {
+            log.debug("Auth pass [ANONYMOUS]: path={}", path);
+            return true;
+        }
+        if (token == null) {
+            throw new BizException(ResultCode.UNAUTHORIZED);
+        }
 
         // ============ 1) 优先查 Redis 缓存（Cache-Aside 命中） ============
         Optional<TokenCacheEntry> cached = tokenCacheService.get(token);

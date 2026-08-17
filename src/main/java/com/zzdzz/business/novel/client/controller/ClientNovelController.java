@@ -32,7 +32,7 @@ import com.zzdzz.business.novel.service.NovelMaterialService;
 import com.zzdzz.business.novel.service.NovelOutlineService;
 import com.zzdzz.business.novel.service.NovelProjectService;
 import com.zzdzz.business.novel.service.generation.StreamedGenerationService;
-import com.zzdzz.common.annotation.RequiresPermission;
+import com.zzdzz.common.annotation.RequireLogin;
 import com.zzdzz.common.api.vo.PageResp;
 import com.zzdzz.common.context.UserContext;
 import com.zzdzz.common.exception.BizException;
@@ -83,7 +83,7 @@ public class ClientNovelController {
     // ───── 我的项目库 ─────
 
     @GetMapping("/my-projects")
-    @RequiresPermission("novel:my-project:list")
+    @RequireLogin
     public Result<PageResp<NovelProjectListVO>> myProjects(
             @RequestParam(defaultValue = "1") Long current,
             @RequestParam(defaultValue = "20") Long size) {
@@ -91,7 +91,7 @@ public class ClientNovelController {
     }
 
     @PostMapping("/my-projects/generate-stream")
-    @RequiresPermission("novel:my-project:generate")
+    @RequireLogin
     public SseEmitter myProjectGenerateStream(@RequestBody GenerationStreamReq req) {
         return streamedGenerationService.generate(req);
     }
@@ -99,7 +99,7 @@ public class ClientNovelController {
     // ───── 我的角色档案 ─────
 
     @GetMapping("/my-characters")
-    @RequiresPermission("novel:my-character:list")
+    @RequireLogin
     public Result<PageResp<NovelCharacterListVO>> myCharacters(
             @RequestParam(defaultValue = "1") Long current,
             @RequestParam(defaultValue = "20") Long size) {
@@ -107,7 +107,7 @@ public class ClientNovelController {
     }
 
     @PostMapping("/my-characters/generate-stream")
-    @RequiresPermission("novel:my-character:generate-stream")
+    @RequireLogin
     public SseEmitter myCharacterGenerateStream(@RequestBody GenerationStreamReq req) {
         return streamedGenerationService.generate(req);
     }
@@ -115,7 +115,7 @@ public class ClientNovelController {
     // ───── 我的大纲 ─────
 
     @GetMapping("/my-outlines")
-    @RequiresPermission("novel:my-outline:list")
+    @RequireLogin
     public Result<PageResp<NovelOutlineListVO>> myOutlines(
             @RequestParam(defaultValue = "1") Long current,
             @RequestParam(defaultValue = "20") Long size) {
@@ -123,7 +123,7 @@ public class ClientNovelController {
     }
 
     @PostMapping("/my-outlines/generate-stream")
-    @RequiresPermission("novel:my-outline:generate")
+    @RequireLogin
     public SseEmitter myOutlineGenerateStream(@RequestBody GenerationStreamReq req) {
         return streamedGenerationService.generate(req);
     }
@@ -131,7 +131,7 @@ public class ClientNovelController {
     // ───── 我的细纲 ─────
 
     @GetMapping("/my-chapter-outlines")
-    @RequiresPermission("novel:my-chapter-outline:list")
+    @RequireLogin
     public Result<PageResp<NovelChapterOutlineListVO>> myChapterOutlines(
             @RequestParam(defaultValue = "1") Long current,
             @RequestParam(defaultValue = "20") Long size) {
@@ -139,13 +139,13 @@ public class ClientNovelController {
     }
 
     @PostMapping("/my-chapter-outlines/generate-stream")
-    @RequiresPermission("novel:my-chapter-outline:generate")
+    @RequireLogin
     public SseEmitter myChapterOutlineGenerateStream(@RequestBody GenerationStreamReq req) {
         return streamedGenerationService.generate(req);
     }
 
     @PostMapping("/my-chapter-outlines/resume-stream")
-    @RequiresPermission("novel:my-chapter-outline:resume")
+    @RequireLogin
     public SseEmitter myChapterOutlineResumeStream(@RequestBody GenerationStreamReq req) {
         return streamedGenerationService.resume(req);
     }
@@ -153,7 +153,7 @@ public class ClientNovelController {
     // ───── 我的章节（成品库） ─────
 
     @GetMapping("/my-chapters")
-    @RequiresPermission("novel:my-chapter:list")
+    @RequireLogin
     public Result<PageResp<NovelChapterListVO>> myChapters(
             @RequestParam(defaultValue = "1") Long current,
             @RequestParam(defaultValue = "20") Long size) {
@@ -161,13 +161,13 @@ public class ClientNovelController {
     }
 
     @PostMapping("/my-chapters/generate-stream")
-    @RequiresPermission("novel:my-chapter:generate")
+    @RequireLogin
     public SseEmitter myChapterGenerateStream(@RequestBody GenerationStreamReq req) {
         return streamedGenerationService.generate(req);
     }
 
     @PostMapping("/my-chapters/resume-stream")
-    @RequiresPermission("novel:my-chapter:resume")
+    @RequireLogin
     public SseEmitter myChapterResumeStream(@RequestBody GenerationStreamReq req) {
         return streamedGenerationService.resume(req);
     }
@@ -175,7 +175,7 @@ public class ClientNovelController {
     // ───── 我的素材 ─────
 
     @GetMapping("/my-materials")
-    @RequiresPermission("novel:my-material:list")
+    @RequireLogin
     public Result<PageResp<MaterialListVO>> myMaterials(
             @RequestParam(defaultValue = "1") Long current,
             @RequestParam(defaultValue = "20") Long size) {
@@ -183,7 +183,7 @@ public class ClientNovelController {
     }
 
     @PostMapping("/my-materials/generate-stream")
-    @RequiresPermission("novel:my-material:generate")
+    @RequireLogin
     public SseEmitter myMaterialGenerateStream(@RequestBody GenerationStreamReq req) {
         return streamedGenerationService.generate(req);
     }
@@ -195,20 +195,20 @@ public class ClientNovelController {
     // ───── 我的项目库 ─────
 
     @PostMapping("/my-projects")
-    @RequiresPermission("novel:my-project:create")
+    @RequireLogin
     public Result<Long> createMyProject(@Valid @RequestBody NovelProjectCreateFormReq req) {
         requireUserId();  // 触发 AuditMetaObjectHandler 自动填 created_by
         return Result.success(novelProjectService.create(req));
     }
 
     @GetMapping("/my-projects/{id}")
-    @RequiresPermission("novel:my-project:list")
+    @RequireLogin
     public Result<NovelProjectDetailVO> getMyProject(@PathVariable Long id) {
         return Result.success(novelProjectService.getByCreator(id));
     }
 
     @PutMapping("/my-projects/{id}")
-    @RequiresPermission("novel:my-project:update")
+    @RequireLogin
     public Result<Void> updateMyProject(@PathVariable Long id,
                                        @Valid @RequestBody NovelProjectUpdateFormReq req) {
         novelProjectService.updateByCreator(id, req);
@@ -216,7 +216,7 @@ public class ClientNovelController {
     }
 
     @DeleteMapping("/my-projects/{id}")
-    @RequiresPermission("novel:my-project:delete")
+    @RequireLogin
     public Result<Void> deleteMyProject(@PathVariable Long id) {
         novelProjectService.deleteByCreator(id);
         return Result.success();
@@ -225,20 +225,20 @@ public class ClientNovelController {
     // ───── 我的角色档案 ─────
 
     @PostMapping("/my-characters")
-    @RequiresPermission("novel:my-character:create")
+    @RequireLogin
     public Result<Long> createMyCharacter(@Valid @RequestBody NovelCharacterCreateFormReq req) {
         requireUserId();
         return Result.success(novelCharacterService.create(req));
     }
 
     @GetMapping("/my-characters/{id}")
-    @RequiresPermission("novel:my-character:list")
+    @RequireLogin
     public Result<NovelCharacterDetailVO> getMyCharacter(@PathVariable Long id) {
         return Result.success(novelCharacterService.getByCreator(id));
     }
 
     @PutMapping("/my-characters/{id}")
-    @RequiresPermission("novel:my-character:update")
+    @RequireLogin
     public Result<Void> updateMyCharacter(@PathVariable Long id,
                                           @Valid @RequestBody NovelCharacterUpdateFormReq req) {
         novelCharacterService.updateByCreator(id, req);
@@ -246,7 +246,7 @@ public class ClientNovelController {
     }
 
     @DeleteMapping("/my-characters/{id}")
-    @RequiresPermission("novel:my-character:delete")
+    @RequireLogin
     public Result<Void> deleteMyCharacter(@PathVariable Long id) {
         novelCharacterService.deleteByCreator(id);
         return Result.success();
@@ -255,20 +255,20 @@ public class ClientNovelController {
     // ───── 我的大纲 ─────
 
     @PostMapping("/my-outlines")
-    @RequiresPermission("novel:my-outline:create")
+    @RequireLogin
     public Result<Long> createMyOutline(@Valid @RequestBody NovelOutlineCreateFormReq req) {
         requireUserId();
         return Result.success(novelOutlineService.create(req));
     }
 
     @GetMapping("/my-outlines/{id}")
-        @RequiresPermission("novel:my-outline:list")
+        @RequireLogin
         public Result<NovelOutlineDetailVO> getMyOutline(@PathVariable Long id) {
             return Result.success(novelOutlineService.getByCreator(id));
         }
 
         @PutMapping("/my-outlines/{id}")
-        @RequiresPermission("novel:my-outline:update")
+        @RequireLogin
         public Result<Void> updateMyOutline(@PathVariable Long id,
                                             @Valid @RequestBody NovelOutlineUpdateFormReq req) {
             novelOutlineService.updateByCreator(id, req);
@@ -276,7 +276,7 @@ public class ClientNovelController {
         }
 
         @DeleteMapping("/my-outlines/{id}")
-        @RequiresPermission("novel:my-outline:delete")
+        @RequireLogin
         public Result<Void> deleteMyOutline(@PathVariable Long id) {
             novelOutlineService.deleteByCreator(id);
             return Result.success();
@@ -285,20 +285,20 @@ public class ClientNovelController {
     // ───── 我的章节（成品库） ─────
 
     @PostMapping("/my-chapters")
-    @RequiresPermission("novel:my-chapter:create")
+    @RequireLogin
     public Result<Long> createMyChapter(@Valid @RequestBody NovelChapterCreateFormReq req) {
         requireUserId();
         return Result.success(novelChapterService.create(req));
     }
 
     @GetMapping("/my-chapters/{id}")
-        @RequiresPermission("novel:my-chapter:list")
+        @RequireLogin
         public Result<NovelChapterDetailVO> getMyChapter(@PathVariable Long id) {
             return Result.success(novelChapterService.getByCreator(id));
         }
 
         @PutMapping("/my-chapters/{id}")
-        @RequiresPermission("novel:my-chapter:update")
+        @RequireLogin
         public Result<Void> updateMyChapter(@PathVariable Long id,
                                             @Valid @RequestBody NovelChapterUpdateFormReq req) {
             novelChapterService.updateByCreator(id, req);
@@ -306,7 +306,7 @@ public class ClientNovelController {
         }
 
         @DeleteMapping("/my-chapters/{id}")
-        @RequiresPermission("novel:my-chapter:delete")
+        @RequireLogin
         public Result<Void> deleteMyChapter(@PathVariable Long id) {
             novelChapterService.deleteByCreator(id);
             return Result.success();
@@ -315,20 +315,20 @@ public class ClientNovelController {
     // ───── 我的素材 ─────
 
     @PostMapping("/my-materials")
-    @RequiresPermission("novel:my-material:create")
+    @RequireLogin
     public Result<Long> createMyMaterial(@Valid @RequestBody MaterialCreateFormReq req) {
         requireUserId();
         return Result.success(novelMaterialService.create(req));
     }
 
     @GetMapping("/my-materials/{id}")
-    @RequiresPermission("novel:my-material:list")
+    @RequireLogin
     public Result<MaterialDetailVO> getMyMaterial(@PathVariable Long id) {
         return Result.success(novelMaterialService.getByCreator(id));
     }
 
     @PutMapping("/my-materials/{id}")
-    @RequiresPermission("novel:my-material:update")
+    @RequireLogin
     public Result<Void> updateMyMaterial(@PathVariable Long id,
                                          @Valid @RequestBody MaterialUpdateFormReq req) {
         novelMaterialService.updateByCreator(id, req);
@@ -336,7 +336,7 @@ public class ClientNovelController {
     }
 
     @DeleteMapping("/my-materials/{id}")
-    @RequiresPermission("novel:my-material:delete")
+    @RequireLogin
     public Result<Void> deleteMyMaterial(@PathVariable Long id) {
         novelMaterialService.deleteByCreator(id);
         return Result.success();

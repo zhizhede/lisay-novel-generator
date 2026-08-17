@@ -3,7 +3,7 @@ package com.zzdzz.ai.controller;
 import com.zzdzz.ai.api.form.ChatMessageCreateFormReq;
 import com.zzdzz.ai.api.vo.ChatMessageVO;
 import com.zzdzz.ai.service.ChatMessageService;
-import com.zzdzz.common.annotation.RequiresPermission;
+import com.zzdzz.common.annotation.RequireLogin;
 import com.zzdzz.common.result.Result;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -38,13 +38,13 @@ public class ClientChatMessageController {
     private final ChatMessageService chatMessageService;
 
     @PostMapping("/append")
-    @RequiresPermission("novel:my-ai-chat:invoke")
+    @RequireLogin
     public Result<ChatMessageVO> append(@Valid @RequestBody ChatMessageCreateFormReq req) {
         return Result.success(chatMessageService.append(req));
     }
 
     @GetMapping("/{sessionId}")
-    @RequiresPermission("novel:my-ai-chat:invoke")
+    @RequireLogin
     public Result<List<ChatMessageVO>> list(@PathVariable Long sessionId) {
         return Result.success(chatMessageService.list(sessionId));
     }
