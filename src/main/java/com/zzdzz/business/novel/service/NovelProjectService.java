@@ -215,7 +215,8 @@ public class NovelProjectService {
             throw new BizException(notFound, entityName + "不存在或已删除");
         }
         Long userId = UserContext.getUserId();
-        if (userId == null || !userId.toString().equals(entity.getCreatedBy())) {
+        // createdBy 是 Long(userId)，必须 Long.equals(Long)；String.equals(Long) 恒 false 会误杀本人
+        if (userId == null || !userId.equals(entity.getCreatedBy())) {
             throw new BizException(accessDenied, "无权操作他人的" + entityName);
         }
     }
