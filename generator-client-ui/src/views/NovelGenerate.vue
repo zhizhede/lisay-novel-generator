@@ -21,6 +21,7 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRouter } from 'vue-router'
+import { useUserStore } from '@/stores/user'
 import {
   listMyProjects,
   createMyProject,
@@ -32,6 +33,11 @@ import {
   type PageResp,
 } from '@/api/my-novel'
 import TemplateGenerateDialog from '@/components/TemplateGenerateDialog.vue'
+import LoginGuide from '@/components/LoginGuide.vue'
+
+const userStore = useUserStore()
+// 小说生成创作链依赖 5 库实体，匿名不可用 → 显示 LoginGuide 引导
+const isLoggedIn = computed(() => userStore.isLoggedIn())
 
 type Kind = 'outline' | 'chapter-outline' | 'chapter' | 'material'
 
@@ -110,7 +116,9 @@ async function loadChapterOutlines(pid: number, oid: number) {
   }
 }
 
-onMounted(loadProjects)
+onMounted(() => {
+  if (isLoggedIn.value) loadProjects()
+})
 
 watch(projectId, (val) => {
   if (val) {
@@ -330,6 +338,10 @@ function goCreateProject() {
 
 <template>
   <div class="quick-gen">
+    <!-- 匿名：创作链需登录（依赖 5 库实体） -->
+    <LoginGuide v-if="!isLoggedIn" />
+
+    <template v-else>
     <!-- 顶部引导卡 -->
     <el-card class="hero" shadow="never">
       <div class="hero-inner">
@@ -502,6 +514,7 @@ function goCreateProject() {
       :preset-skill-code="kind === 'chapter' ? 'chapter-gen.v1' : kind === 'chapter-outline' ? 'chapter-outline.v1' : kind === 'outline' ? 'outline.v1' : 'material-gen.v1'"
       @success="onGenerateSuccess"
     />
+    </template>
   </div>
 </template>
 

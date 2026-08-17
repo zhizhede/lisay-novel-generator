@@ -1,5 +1,7 @@
 <template>
   <div class="my-materials-page">
+    <LoginGuide v-if="!isLoggedIn" />
+    <template v-else>
     <MyEntityList
       ref="listRef"
       title="素材库（我的素材）"
@@ -47,22 +49,29 @@
       :target-id="genTargetId"
       @success="onGenerateSuccess"
     />
+    </template>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { useUserStore } from '@/stores/user'
 import MyEntityList from '@/components/MyEntityList.vue'
 import MyEntityEditDialog, { type FieldSchema } from '@/components/MyEntityEditDialog.vue'
 import MyEntityDetailDialog from '@/components/MyEntityDetailDialog.vue'
 import TemplateGenerateDialog from '@/components/TemplateGenerateDialog.vue'
+import LoginGuide from '@/components/LoginGuide.vue'
 import {
   listMyMaterials,
   createMyMaterial,
   updateMyMaterial,
   deleteMyMaterial,
 } from '@/api/my-novel'
+
+const userStore = useUserStore()
+// 5 库依赖个人历史数据，匿名展示登录引导
+const isLoggedIn = computed(() => userStore.isLoggedIn())
 
 const listRef = ref<InstanceType<typeof MyEntityList>>()
 const dialogRef = ref<InstanceType<typeof MyEntityEditDialog>>()

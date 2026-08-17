@@ -63,9 +63,12 @@ router.beforeEach(async (to, _from, next) => {
   // 1) 白名单
   if (to.path === '/auth' || to.path === '/forbidden') return next()
 
-  // 2) 登录态
+  // 2) 登录态：无 token 匿名放行
+  //    匿名访客可直接访问 client 端页面（AI 对话等无状态能力匿名可用）；
+  //    5 库等依赖历史数据的页面内部渲染 LoginGuide 引导，不在此处拦截。
+  //    注意：匿名时不能进权限校验分支（ensureLoaded 会发请求 → 401 → 误跳登录）。
   const token = localStorage.getItem('token') || localStorage.getItem('client_token')
-  if (!token) return next('/auth')
+  if (!token) return next()
 
   // 3) 不需要 layout 的页面（如权限被踢后还能用）
   if (to.meta?.withoutLayout) return next()

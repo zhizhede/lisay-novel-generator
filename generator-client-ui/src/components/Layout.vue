@@ -79,6 +79,12 @@ const me = ref<ClientMeVO | null>(getCachedMe())
  * 拿到最新一份，确保菜单显示与守卫决策一致）。
  */
 async function refreshAuth() {
+  // 匿名访客：跳过权限/me 拉取（匿名调 /api/permissions 会 1001 → 误跳登录）
+  if (!userStore.isLoggedIn()) {
+    me.value = null
+    return
+  }
+
   // 权限：强制刷新，覆盖 cache
   await permStore.refresh()
 
@@ -232,22 +238,27 @@ function onQuickGenerate(path: string) {
               </el-dropdown-menu>
             </template>
           </el-dropdown>
-          <el-tag v-if="storePerms.length" type="success" size="small">
-            {{ storePerms.length }} 权限
-          </el-tag>
-          <el-dropdown trigger="click">
-            <div class="user-trigger">
-              <el-avatar :size="32" class="avatar">{{ avatarText }}</el-avatar>
-              <span class="user-name">{{ displayName }}</span>
-              <el-icon class="caret"><ArrowDown /></el-icon>
-            </div>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item disabled>{{ userStore.userInfo?.username || me?.username || '' }}</el-dropdown-item>
-                <el-dropdown-item divided @click="onLogout">退出登录</el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
+          <template v-if="!userStore.isLoggedIn()">
+            <el-button type="primary" size="small" @click="router.push('/auth')">登录 / 注册</el-button>
+          </template>
+          <template v-else>
+            <el-tag v-if="storePerms.length" type="success" size="small">
+              {{ storePerms.length }} 权限
+            </el-tag>
+            <el-dropdown trigger="click">
+              <div class="user-trigger">
+                <el-avatar :size="32" class="avatar">{{ avatarText }}</el-avatar>
+                <span class="user-name">{{ displayName }}</span>
+                <el-icon class="caret"><ArrowDown /></el-icon>
+              </div>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item disabled>{{ userStore.userInfo?.username || me?.username || '' }}</el-dropdown-item>
+                  <el-dropdown-item divided @click="onLogout">退出登录</el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+          </template>
         </div>
       </el-header>
       <el-main class="main">

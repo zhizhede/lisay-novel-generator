@@ -1,5 +1,6 @@
 <template>
-  <MyEntityList
+  <LoginGuide v-if="!isLoggedIn" />
+  <MyEntityList v-else
     title="细纲库（场景级 JSON）"
     :fetcher="listMyChapterOutlines"
     :columns="[
@@ -24,11 +25,17 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
+import { useUserStore } from '@/stores/user'
 import MyEntityList from '@/components/MyEntityList.vue'
 import TemplateGenerateDialog from '@/components/TemplateGenerateDialog.vue'
+import LoginGuide from '@/components/LoginGuide.vue'
 import { listMyChapterOutlines } from '@/api/my-novel'
 import { ElMessage } from 'element-plus'
+
+const userStore = useUserStore()
+// 5 库依赖个人历史数据，匿名展示登录引导
+const isLoggedIn = computed(() => userStore.isLoggedIn())
 
 const genVisible = ref(false)
 const genTargetId = ref<number | null>(null)

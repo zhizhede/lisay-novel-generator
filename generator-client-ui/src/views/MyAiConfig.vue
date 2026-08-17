@@ -1,12 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import {
-  Delete,
-  Edit,
-  Plus,
-  VideoPlay,
-} from '@element-plus/icons-vue'
+import { Delete, Edit, Plus, VideoPlay } from '@element-plus/icons-vue'
+import { useUserStore } from '@/stores/user'
+import LoginGuide from '@/components/LoginGuide.vue'
 import {
   createMyModel,
   createMyProvider,
@@ -23,6 +20,10 @@ import {
   updateMyModel,
   updateMyProvider,
 } from '@/api/my-ai-config'
+
+const userStore = useUserStore()
+// 「我的 AI 配置」是用户私有数据，匿名展示登录引导
+const isLoggedIn = computed(() => userStore.isLoggedIn())
 
 const loading = ref(false)
 const providers = ref<AiProviderVO[]>([])
@@ -231,11 +232,15 @@ async function runTest(m: AiModelVO) {
   }
 }
 
-onMounted(loadAll)
+onMounted(() => {
+  if (isLoggedIn.value) loadAll()
+})
 </script>
 
 <template>
   <div class="my-ai-config">
+    <LoginGuide v-if="!isLoggedIn" />
+    <template v-else>
     <el-tabs>
       <el-tab-pane label="我的模型">
         <el-card>
@@ -544,6 +549,7 @@ onMounted(loadAll)
         <el-button @click="testDialogVisible = false">关闭</el-button>
       </template>
     </el-dialog>
+    </template>
   </div>
 </template>
 

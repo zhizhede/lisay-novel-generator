@@ -1,5 +1,7 @@
 <template>
   <div class="my-characters-page">
+    <LoginGuide v-if="!isLoggedIn" />
+    <template v-else>
     <MyEntityList
       ref="listRef"
       title="角色档案（我的角色）"
@@ -38,21 +40,28 @@
       title="角色详情"
       :row="detailRow"
     />
+    </template>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { useUserStore } from '@/stores/user'
 import MyEntityList from '@/components/MyEntityList.vue'
 import MyEntityEditDialog, { type FieldSchema } from '@/components/MyEntityEditDialog.vue'
 import MyEntityDetailDialog from '@/components/MyEntityDetailDialog.vue'
+import LoginGuide from '@/components/LoginGuide.vue'
 import {
   listMyCharacters,
   createMyCharacter,
   updateMyCharacter,
   deleteMyCharacter,
 } from '@/api/my-novel'
+
+const userStore = useUserStore()
+// 5 库依赖个人历史数据，匿名展示登录引导
+const isLoggedIn = computed(() => userStore.isLoggedIn())
 
 const listRef = ref<InstanceType<typeof MyEntityList>>()
 const dialogRef = ref<InstanceType<typeof MyEntityEditDialog>>()

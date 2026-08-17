@@ -39,6 +39,28 @@ const HTTP_UNAUTHORIZED = 401
  */
 let isRedirectingToLogin = false
 
+// ============ guest_id 工具（匿名设备身份）============
+/**
+ * 读取或生成持久化的设备级 guest_id。
+ *
+ * <p>匿名 AI 调用（AI 对话 / Skill）不带 token，后端审计用 guest_id 标记设备身份，
+ * 便于计费与风控分析。guest_id 存 localStorage（跨会话持久，同一浏览器同一设备不变），
+ * 登录后不删除——匿名→登录的数据归属追踪仍可用。
+ */
+const GUEST_ID_KEY = 'generator_guest_id'
+function getOrCreateGuestId(): string {
+  try {
+    const existing = localStorage.getItem(GUEST_ID_KEY)
+    if (existing) return existing
+    const fresh = generateTraceId()
+    localStorage.setItem(GUEST_ID_KEY, fresh)
+    return fresh
+  } catch {
+    // localStorage 不可用（隐私模式等）→ 每次请求生成新值，不持久化
+    return generateTraceId()
+  }
+}
+
 /** 当前路由的 fullPath（用于登录后回跳）。若 router 未就绪则返回 null。 */
 function getCurrentPath(): string {
   try {
@@ -58,6 +80,11 @@ function getCurrentPath(): string {
 function handleAuthFailure(from: string): void {
   if (isRedirectingToLogin) return
   if (from === '/auth') return // 已在登录页，避免循环
+
+  // 匿名请求（无 token）触发的 1001/401 不跳登录：匿名本就可浏览页面，
+  // 跳登录反而打断匿名体验；只有"带 token 的请求失效"才清状态并跳登录。
+  const token = localStorage.getItem('token') || localStorage.getItem('client_token')
+  if (!token) return
 
   isRedirectingToLogin = true
 
@@ -155,6 +182,10 @@ request.interceptors.request.use(
     // [P3-now 2026-08-15] 每个请求自动带 X-Trace-Id，让后端日志可串联
     if (config.headers) {
       config.headers['X-Trace-Id'] = getOrCreateTraceId()
+    }
+    // [匿名开放 2026-08-17] 每个请求带 X-Guest-Id（设备级匿名身份，供后端审计）
+    if (config.headers) {
+      config.headers['X-Guest-Id'] = getOrCreateGuestId()
     }
     return config
   },

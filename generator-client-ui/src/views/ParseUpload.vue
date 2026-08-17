@@ -22,8 +22,13 @@ import {
 } from '@/api/parser'
 import { listMyProjects } from '@/api/my-novel'
 import ParseTabs from '@/components/ParseTabs.vue'
+import LoginGuide from '@/components/LoginGuide.vue'
+import { useUserStore } from '@/stores/user'
 
 const router = useRouter()
+const userStore = useUserStore()
+// 解析链依赖登录数据（项目/任务），匿名展示登录引导
+const isLoggedIn = computed(() => userStore.isLoggedIn())
 
 // ──── 项目列表 ────
 interface Project {
@@ -213,6 +218,7 @@ async function deleteJob(jobId: JobId) {
 }
 
 onMounted(async () => {
+  if (!isLoggedIn.value) return
   await loadProjects()
   await loadJobs()
 })
@@ -228,6 +234,8 @@ const fileSizeText = computed(() => {
 
 <template>
   <div class="parse-upload">
+    <LoginGuide v-if="!isLoggedIn" />
+    <template v-else>
     <!-- 顶部 Tab：上传 / 进度 / 结果 互相跳转 -->
     <ParseTabs active="upload" />
 
@@ -330,6 +338,7 @@ const fileSizeText = computed(() => {
         </el-table-column>
       </el-table>
     </el-card>
+    </template>
   </div>
 </template>
 

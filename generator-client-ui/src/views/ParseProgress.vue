@@ -35,9 +35,14 @@ import {
   type JobId,
 } from '@/api/parser'
 import ParseTabs from '@/components/ParseTabs.vue'
+import LoginGuide from '@/components/LoginGuide.vue'
+import { useUserStore } from '@/stores/user'
 
 const route = useRoute()
 const router = useRouter()
+const userStore = useUserStore()
+// 解析链依赖登录数据（项目/任务），匿名展示登录引导
+const isLoggedIn = computed(() => userStore.isLoggedIn())
 const rawJobId = computed(() => route.params.jobId)
 
 /**
@@ -346,6 +351,7 @@ async function enter(id: JobId) {
 }
 
 onMounted(async () => {
+  if (!isLoggedIn.value) return
   if (hasJobId.value && jobId.value) {
     await enter(jobId.value)
   } else {
@@ -380,6 +386,8 @@ const isFailed = computed(() => job.value?.job.stage === 'FAILED')
 
 <template>
   <div class="parse-progress">
+    <LoginGuide v-if="!isLoggedIn" />
+    <template v-else>
     <!-- 顶部 Tab：上传 / 进度 / 结果 互相跳转 -->
     <ParseTabs active="progress" :job-id="hasJobId ? jobId : null" />
 
@@ -551,6 +559,7 @@ const isFailed = computed(() => job.value?.job.stage === 'FAILED')
           </el-card>
         </el-col>
       </el-row>
+    </template>
     </template>
   </div>
 </template>

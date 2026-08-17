@@ -138,18 +138,23 @@ a:hover {
 }
 
 /* ============================================================
- * 全局弹窗兜底层：把所有 Element Plus 弹窗/遮罩/浮层组件强制抬到最顶层
+ * 全局弹窗兜底层：Element Plus 弹窗/遮罩/浮层统一抬升
  * ------------------------------------------------------------
  * 背景：Element Plus 弹窗组件默认 z-index 从 2000 起步（递增），但是
  *   1. el-dialog 默认 append-to-body=false，dialog 渲染在组件树内，
  *      受父级 stacking context（如 sticky/z-index/transform）限制；
- *   2. 全局类名覆盖范围不全（之前只盖了 el-overlay / el-message-box），
- *      el-dialog 主体、el-message、el-notification、el-drawer、loading
- *      遮罩、el-popper 系列（tooltip/popover/select/dropdown）会漏；
+ *   2. 全局类名覆盖范围不全，部分弹窗/浮层会漏；
  *   3. inline style 的 z-index 也能被 !important 覆盖。
- * 策略：把所有可能影响弹窗层级的类名一次性提到 99999，配 z-utility 组件
- *      体系预留至 1e6+；同步给 popper/drawer/loading 等无遮罩浮层兜底。
+ *
+ * 层级关系（必须保持相对高低，否则 dialog 内 el-select 下拉面板
+ * 会被弹窗遮罩层拦截点击 —— 2026-08-18 修复）：
+ *   ① 遮罩与弹窗容器  .el-overlay/.el-dialog 等     → 99999
+ *   ② 浮层 popper     .el-select-dropdown 等        → 100000（必须高于遮罩）
+ *   ③ 全局提示/图片   .el-message/.el-image-viewer  → 100010（最顶层）
+ * 配 z-utility 组件体系预留至 1e6+。
  * ============================================================ */
+
+/* ① 遮罩与弹窗容器 */
 .el-overlay,
 .el-overlay-dialog,
 .el-modal-dialog,
@@ -157,17 +162,20 @@ a:hover {
 .el-dialog__wrapper,
 .el-message-box,
 .el-message-box__wrapper,
-.el-message,
-.el-message__wrapper,
-.el-notification,
-.el-notification__wrapper,
-.el-notification-fade,
 .el-drawer,
 .el-drawer__wrapper,
 .el-drawer__open,
 .el-loading-mask,
 .el-loading-spinner,
 .el-loading-mask.el-mask,
+.el-slider__button-wrapper,
+.el-segmented,
+.el-date-editor.el-input__wrapper {
+  z-index: 99999 !important;
+}
+
+/* ② 浮层 popper：必须高于遮罩层，否则 dialog 内的下拉面板会被
+ *    .el-overlay 拦截点击，表现为"下拉框展开了但点不动" */
 .el-popper,
 .el-popper.is-light,
 .el-tooltip__popper,
@@ -186,25 +194,25 @@ a:hover {
 .el-color-picker__panel,
 .el-color-dropdown,
 .el-date-picker,
-.el-date-editor.el-input__wrapper,
 .el-time-picker,
 .el-time-select,
 .el-tree-select-dropdown,
 .el-tree-select__popper,
-.el-image-viewer,
-.el-image-viewer__wrapper,
-.el-image-viewer__canvas,
-.el-slider__button-wrapper,
-.el-segmented,
 .el-table-filter,
 .el-table-filter__content,
 .el-table-filter__bottom,
 .el-table-filter__list {
-  z-index: 99999 !important;
+  z-index: 100000 !important;
 }
 
-/* ---- 兜底：极少数组件用了 99999 还不够时（如多弹窗嵌套），给 .el-overlay
- *      一个二次抬升的机会，覆盖 Element Plus 内部 useZIndex 自增序列 ---- */
-.el-overlay {
-  z-index: 100000 !important;
+/* ③ 全局提示 / 图片查看：最顶层 */
+.el-message,
+.el-message__wrapper,
+.el-notification,
+.el-notification__wrapper,
+.el-notification-fade,
+.el-image-viewer,
+.el-image-viewer__wrapper,
+.el-image-viewer__canvas {
+  z-index: 100010 !important;
 }

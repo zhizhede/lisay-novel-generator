@@ -21,11 +21,16 @@
 import { ref, computed, onMounted, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Delete, ChatLineSquare, Promotion } from '@element-plus/icons-vue'
+import { useUserStore } from '@/stores/user'
 import { listModels, chatInvoke, type AiModelVO, type ChatInvokeVO } from '@/api/ai'
 import {
   listSessions, listMessages, deleteSession,
   type ChatSessionListItemVO, type ChatMessageVO,
 } from '@/api/chatSession'
+
+const userStore = useUserStore()
+// 是否已登录：匿名只开放单轮对话（不落库、不选模型），登录后才有历史会话
+const isLoggedIn = computed(() => userStore.isLoggedIn())
 
 // ============ 类型（前端展示用） ============
 
@@ -62,9 +67,20 @@ const messageListRef = ref<HTMLElement | null>(null)
 
 // ============ 计算属性 ============
 
-const currentSession = computed(() =>
-  sessions.value.find((s) => s.id === currentSessionId.value) || null
-)
+// 匿名虚拟会话：仅存前端内存，invoke 不传 sessionId → 后端单轮无记忆、不落库
+const anonSession = ref<ChatSession>({
+  id: '',
+  title: '访客对话（登录后自动保存）',
+  modelCode: 'default',
+  messages: [],
+  messageCount: 0,
+  lastMessageAt: Date.now(),
+})
+
+const currentSession = computed(() => {
+  if (!isLoggedIn.value) return anonSession.value
+  return sessions.value.find((s) => s.id === currentSessionId.value) || null
+})
 
 const canSend = computed(() => !sending.value && input.value.trim().length > 0)
 
@@ -151,9 +167,15 @@ async function deleteSessionAndSwitch(id: string): Promise<void> {
 }
 
 function clearCurrentMessages(): void {
-  ElMessage.info('清空消息 = 软删除会话后新建（避免历史污染）')
   if (!currentSession.value) return
   if (currentSession.value.messages.length === 0) return
+  if (!isLoggedIn.value) {
+    // 匿名：直接清空内存消息
+    currentSession.value.messages = []
+    ElMessage.info('已清空当前对话')
+    return
+  }
+  ElMessage.info('清空消息 = 软删除会话后新建（避免历史污染）')
   deleteSessionAndSwitch(currentSession.value.id)
 }
 
@@ -189,12 +211,13 @@ async function sendMessage(): Promise<void> {
 
   sending.value = true
   try {
-    // 2. 调 chat invoke（传 sessionId → 后端持久化 user + assistant）
+    // 2. 调 chat invoke
+    //    登录：传 sessionId → 后端持久化 user + assistant；匿名：不传 → 单轮无记忆
     const vo: ChatInvokeVO = await chatInvoke({
-      modelId: selectedModelId.value ?? undefined,
+      modelId: isLoggedIn.value ? (selectedModelId.value ?? undefined) : undefined,
       systemPrompt: systemPrompt.value.trim() || undefined,
       userInput: userContent,
-      sessionId: currentSession.value.id,  // 关键：传 sessionId 触发持久化
+      sessionId: isLoggedIn.value ? currentSession.value.id : undefined,
     })
 
     // 3. 追加 AI 消息
@@ -214,9 +237,9 @@ async function sendMessage(): Promise<void> {
     currentSession.value.messages.push(aiMsg)
     currentSession.value.messageCount += 2
 
-    // 首次消息时自动取标题（取用户消息前 20 字符）
+    // 首次消息时自动取标题（取用户消息前 20 字符）；匿名虚拟会话不改标题
     const userCount = currentSession.value.messages.filter((m) => m.role === 'user').length
-    if (userCount === 1 && currentSession.value.title === '新对话') {
+    if (isLoggedIn.value && userCount === 1 && currentSession.value.title === '新对话') {
       currentSession.value.title = userContent.slice(0, 20)
     }
   } catch (e: any) {
@@ -252,15 +275,21 @@ function formatTime(ts: number): string {
 // ============ 生命周期 ============
 
 onMounted(async () => {
-  await loadModels()
-  await loadSessionList()
+  if (isLoggedIn.value) {
+    await loadModels()
+    await loadSessionList()
+  } else {
+    // 匿名：不拉模型/历史（后端 listModels 需登录），清空内存消息即可
+    anonSession.value.messages = []
+    currentSessionId.value = ''
+  }
 })
 </script>
 
 <template>
   <div class="ai-chat-lab">
-    <!-- 左侧：对话历史 -->
-    <aside class="history-panel">
+    <!-- 左侧：对话历史（仅登录展示，匿名隐藏） -->
+    <aside v-if="isLoggedIn" class="history-panel">
       <div class="history-header">
         <span class="title">对话历史</span>
         <el-button text type="primary" :icon="ChatLineSquare" @click="createNewSession">
@@ -288,21 +317,27 @@ onMounted(async () => {
     <!-- 主区 -->
     <main class="chat-main">
       <div class="chat-header">
-        <span class="current-title">{{ currentSession?.title || '新对话' }}</span>
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span class="current-title">{{ currentSession?.title || '新对话' }}</span>
+          <el-tag v-if="!isLoggedIn" type="info" size="small">访客模式 · 单轮对话（登录后自动保存历史）</el-tag>
+        </div>
         <div class="header-actions">
-          <el-select
-            v-model="selectedModelId"
-            placeholder="选择模型"
-            class="model-select"
-            size="default"
-          >
-            <el-option
-              v-for="m in models"
-              :key="m.id"
-              :label="`${m.modelName} (${m.modelCode})`"
-              :value="m.id"
-            />
-          </el-select>
+          <template v-if="isLoggedIn">
+            <el-select
+              v-model="selectedModelId"
+              placeholder="选择模型"
+              class="model-select"
+              size="default"
+            >
+              <el-option
+                v-for="m in models"
+                :key="m.id"
+                :label="`${m.modelName} (${m.modelCode})`"
+                :value="m.id"
+              />
+            </el-select>
+          </template>
+          <el-tag v-else type="warning" size="small">默认模型</el-tag>
           <el-button :icon="Delete" @click="clearCurrentMessages">清空</el-button>
         </div>
       </div>

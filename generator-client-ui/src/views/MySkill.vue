@@ -1,5 +1,7 @@
 <template>
   <div class="my-skill-page">
+    <LoginGuide v-if="!isLoggedIn" />
+    <template v-else>
     <el-card>
       <template #header>
         <div class="header">
@@ -73,6 +75,7 @@
         </div>
       </template>
     </el-dialog>
+    </template>
   </div>
 </template>
 
@@ -80,7 +83,13 @@
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Search, View } from '@element-plus/icons-vue'
+import { useUserStore } from '@/stores/user'
+import LoginGuide from '@/components/LoginGuide.vue'
 import { getClientSkillDetail } from '@/api/skill'
+
+const userStore = useUserStore()
+// 5 库依赖个人历史数据，匿名展示登录引导
+const isLoggedIn = computed(() => userStore.isLoggedIn())
 
 interface SkillCode { code: string; name: string; category: string | null; description: string }
 interface SkillDetail { code: string; name: string; description: string; systemPrompt: string; version: number }
@@ -133,7 +142,9 @@ async function openDetail(row: SkillCode | any) {
   }
 }
 
-onMounted(loadCodes)
+onMounted(() => {
+  if (isLoggedIn.value) loadCodes()
+})
 </script>
 
 <style scoped>
