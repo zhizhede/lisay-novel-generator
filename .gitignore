@@ -215,3 +215,15 @@ scripts/.b64_h.txt
 scripts/test-write-tool.ps1
 # 根目录零字节 / 临时文件（PowerShell 重定向异常残留）
 /0
+
+# ---------- 巡检 / E2E 自动化产物 ----------
+# 2026-08-17：巡检脚本（pw-full-audit.cjs / e2e-anon-flow.cjs）每次跑会
+# 按 ISO 时间戳生成目录（audit-2026-08-17T15-42-30/），内含快照 JSON +
+# 截图 + request 记录。是测试运行产物不是源代码，不入仓
+scripts/reports/audit-*/
+# Playwright E2E 巡检产物截图（每次跑覆盖，非回归 baseline）
+scripts/reports/pw-e2e-*.png
+# scripts/ 临时调试截图（IDE 截图工具残留）
+scripts/tmp-*.png
+# 本地调试日志目录（启动报错 / 临时复盘文档）
+docs/logs-temp/
