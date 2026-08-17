@@ -39,13 +39,13 @@ const routes: RouteRecordRaw[] = [
     path: '/admin/ai/provider',
     name: 'AiProviderManagement',
     component: () => import('@/views/AiProviderManagement.vue'),
-    meta: { title: 'AI Provider', icon: 'Connection', permission: 'admin:ai:provider:list', group: 'AI 配置' },
+    meta: { title: 'AI Provider', icon: 'Connection', permission: 'ai:provider:list', group: 'AI 配置' },
   },
   {
     path: '/admin/ai/model',
     name: 'AiModelManagement',
     component: () => import('@/views/AiModelManagement.vue'),
-    meta: { title: 'AI Model', icon: 'Cpu', permission: 'admin:ai:model:list', group: 'AI 配置' },
+    meta: { title: 'AI Model', icon: 'Cpu', permission: 'ai:model:list', group: 'AI 配置' },
   },
   {
     path: '/admin/ai/skill',

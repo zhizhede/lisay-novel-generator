@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { User, Lock } from '@element-plus/icons-vue'
 import { adminLogin } from '@/api/admin'
+import { loadAuthContext } from '@/api/auth'
 import { encryptPassword } from '@/utils/password'
 
 const router = useRouter()
@@ -28,9 +29,9 @@ const rules = {
 function resolveRedirectTarget(): string {
   const raw = route.query.redirect
   const target = Array.isArray(raw) ? raw[0] : raw
-  if (typeof target !== 'string' || !target) return '/dashboard'
+  if (typeof target !== 'string' || !target) return '/users'
   // 只接受站内绝对路径（以 / 开头，且非 // 开头避免协议相对 URL）
-  if (!target.startsWith('/') || target.startsWith('//')) return '/dashboard'
+  if (!target.startsWith('/') || target.startsWith('//')) return '/users'
   return target
 }
 
@@ -46,6 +47,7 @@ async function onSubmit() {
       })
       localStorage.setItem('token', resp.token)
       localStorage.setItem('adminName', resp.adminName || '管理员')
+      await loadAuthContext()
       ElMessage.success('登录成功')
       router.push(resolveRedirectTarget())
     } finally {

@@ -83,8 +83,8 @@ const ALL_MENUS: MenuItem[] = [
   { path: '/roles',                title: '角色管理',          icon: Lock,         permission: 'admin:role:list',      group: '基础管理' },
 
   // AI 配置
-  { path: '/admin/ai/provider',    title: 'AI Provider',     icon: Connection,   permission: 'admin:ai:provider:list', group: 'AI 配置' },
-  { path: '/admin/ai/model',       title: 'AI Model',        icon: Cpu,          permission: 'admin:ai:model:list',  group: 'AI 配置' },
+  { path: '/admin/ai/provider',    title: 'AI Provider',     icon: Connection,   permission: 'ai:provider:list', group: 'AI 配置' },
+  { path: '/admin/ai/model',       title: 'AI Model',        icon: Cpu,          permission: 'ai:model:list',  group: 'AI 配置' },
   { path: '/admin/ai/skill',       title: 'Skill 库',          icon: CollectionTag,permission: 'ai:skill:list',        group: 'AI 配置' },
   { path: '/admin/template',       title: '模板库',            icon: Files,        permission: 'novel:template:list',  group: 'AI 配置' },
 

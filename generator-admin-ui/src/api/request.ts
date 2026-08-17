@@ -8,7 +8,7 @@ import router from '@/router'
 
 // 创建 Axios 实例
 const request: AxiosInstance = axios.create({
-  baseURL: '/api',
+  baseURL: '/admin-api',
   timeout: 30000,
   headers: {
     'Content-Type': 'application/json',

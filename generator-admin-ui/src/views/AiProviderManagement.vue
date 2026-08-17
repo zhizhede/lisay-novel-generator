@@ -185,9 +185,10 @@ onMounted(loadList)
           <template #default="{ row }">
             <el-switch
               :model-value="row.status === 1"
-              :active-value="1"
-              :inactive-value="0"
-              @change="toggleStatus(row)"
+              :before-change="() => {
+                toggleStatus(row)
+                return false
+              }"
             />
           </template>
         </el-table-column>

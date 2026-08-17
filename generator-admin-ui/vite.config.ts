@@ -7,6 +7,18 @@ import { fileURLToPath, URL } from 'node:url'
 
 // https://vite.dev/config/
 export default defineConfig({
+  // 全量预声明依赖：启动时一次性 prebundle，避免运行时"新发现依赖"触发
+  // deps_temp 清理（与 IDE 的 safe-delete shim 冲突导致 vite 崩溃）
+  optimizeDeps: {
+    include: [
+      'vue',
+      'vue-router',
+      'axios',
+      'element-plus',
+      '@element-plus/icons-vue',
+      'jsencrypt',
+    ],
+  },
   plugins: [
     vue(),
     AutoImport({
