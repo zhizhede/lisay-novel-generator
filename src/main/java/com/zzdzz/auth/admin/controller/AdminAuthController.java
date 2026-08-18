@@ -1,6 +1,7 @@
 package com.zzdzz.auth.admin.controller;
 
 import com.zzdzz.auth.admin.api.form.LoginReq;
+import com.zzdzz.auth.admin.api.form.RefreshReq;
 import com.zzdzz.auth.admin.api.vo.AdminLoginResp;
 import com.zzdzz.auth.admin.service.AdminAuthService;
 import com.zzdzz.auth.shared.cache.TokenCacheService;
@@ -36,6 +37,17 @@ public class AdminAuthController {
                                          HttpServletRequest httpReq) {
         String ip = clientIp(httpReq);
         return Result.success(adminAuthService.login(req.getUsername(), req.getPassword(), null, ip));
+    }
+
+    /**
+     * 用 Refresh Token 换发新 token（白名单内，供前端自动续期）。
+     *
+     * <p>access token 默认 30 分钟过期，前端拦截器在收到 token 失效响应时
+     * 调用本接口静默续期，成功即重放原请求，避免用户被强制登出。
+     */
+    @PostMapping("/refresh")
+    public Result<AdminLoginResp> refresh(@Valid @RequestBody RefreshReq req) {
+        return Result.success(adminAuthService.refresh(req.getRefreshToken()));
     }
 
     /**

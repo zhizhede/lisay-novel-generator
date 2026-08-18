@@ -66,6 +66,7 @@ public class AuthInterceptor implements HandlerInterceptor {
             "/api/auth/health",
             // admin 端
             "/api/admin/login",
+            "/api/admin/refresh",
             "/api/admin/health",
             // client 端
             "/api/client/health",

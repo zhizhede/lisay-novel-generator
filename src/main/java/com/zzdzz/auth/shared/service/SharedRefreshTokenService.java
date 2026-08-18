@@ -14,6 +14,7 @@ import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -71,6 +72,10 @@ public class SharedRefreshTokenService {
     public SysRefreshTokenDO validateAndRotate(String oldToken) {
         Object cached = redisTemplate.opsForValue().get(REDIS_KEY_PREFIX + oldToken);
         if (cached == null) {
+            // Redis 兜底：DB 查到有效 token 则重建 Redis 缓存并放行。
+            // 覆盖 Redis 重启 / key 过期被驱逐的场景，避免用户被强制登出。
+            // 安全性：refresh token 是 128 位随机 UUID，DB 表是唯一真源，
+            //        revoked / expiresAt 已在 DB 校验，Redis 仅作性能缓存。
             SysRefreshTokenDO record = mapper.selectOne(
                     new LambdaQueryWrapper<SysRefreshTokenDO>().eq(SysRefreshTokenDO::getToken, oldToken));
             if (record == null) {
@@ -82,7 +87,15 @@ public class SharedRefreshTokenService {
             if (record.getExpiresAt().isBefore(OffsetDateTime.now())) {
                 throw new BizException(ResultCode.REFRESH_TOKEN_INVALID, "Token 已过期");
             }
-            throw new BizException(ResultCode.REFRESH_TOKEN_INVALID);
+            // DB 有效 → 重建 Redis 缓存（TTL 取剩余有效期），继续走下方正常旋转
+            long remainMinutes = Math.max(
+                    1L, Duration.between(OffsetDateTime.now(), record.getExpiresAt()).toMinutes());
+            redisTemplate.opsForValue().set(
+                    REDIS_KEY_PREFIX + oldToken,
+                    record.getUserId(),
+                    remainMinutes,
+                    TimeUnit.MINUTES);
+            cached = record.getUserId();
         }
 
         // 撤销旧 Token

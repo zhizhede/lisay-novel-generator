@@ -9,6 +9,7 @@ import com.zzdzz.auth.admin.persistence.mapper.AdminRoleMapper;
 import com.zzdzz.auth.admin.persistence.mapper.AdminUserMapper;
 import com.zzdzz.auth.admin.persistence.mapper.AdminUserRoleMapper;
 import com.zzdzz.auth.shared.cache.TokenCacheService;
+import com.zzdzz.auth.shared.persistence.entity.SysRefreshTokenDO;
 import com.zzdzz.auth.shared.service.SharedRefreshTokenService;
 import com.zzdzz.common.context.UserContext;
 import com.zzdzz.common.exception.BizException;
@@ -72,6 +73,36 @@ public class AdminAuthService {
         log.info("管理员登录: userId={}, username={}", user.getId(), user.getUsername());
 
         return new AdminLoginResp(token, refreshToken, user.getNickname(),
+                UserContext.TYPE_ADMIN, roles);
+    }
+
+    /**
+     * 用 Refresh Token 刷新登录态：返回新的 access token + 旋转后的新 refresh token。
+     *
+     * <p>前端在 access token 过期后（默认 30 分钟）自动调用此接口静默续期，
+     * 从而在程序重启 / 长时间闲置后无需强制重新登录。
+     */
+    public AdminLoginResp refresh(String refreshTokenStr) {
+        SysRefreshTokenDO rotated = refreshTokenService.validateAndRotate(refreshTokenStr);
+        if (!UserContext.TYPE_ADMIN.equals(rotated.getUserType())) {
+            throw new BizException(ResultCode.FORBIDDEN);
+        }
+        AdminUserDO user = adminUserMapper.selectById(rotated.getUserId());
+        if (user == null) {
+            throw new BizException(ResultCode.USER_NOT_FOUND);
+        }
+        if (user.getStatus() != null && user.getStatus() == (short) 0) {
+            throw new BizException(ResultCode.USER_DISABLED);
+        }
+
+        List<String> roles = listRoleCodes(user.getId());
+        String token = jwtUtil.generateAccessToken(user.getId(), user.getUsername(),
+                UserContext.TYPE_ADMIN, roles);
+        tokenCacheService.putOnIssue(token, user.getId(), user.getUsername(),
+                UserContext.TYPE_ADMIN, roles, jwtUtil.getAccessExpireMinutes());
+
+        log.info("管理员刷新 token: userId={}, username={}", user.getId(), user.getUsername());
+        return new AdminLoginResp(token, rotated.getToken(), user.getNickname(),
                 UserContext.TYPE_ADMIN, roles);
     }
 
