@@ -12,6 +12,17 @@ spring:
   application:
     name: lisay-govel-generator
 
+  # multipart 上传限制（2026-08-19 修复：14MB 小说上传被默认 10MB 上限拒绝）
+  # 背景：spring.servlet.multipart.max-file-size 默认 1MB、max-request-size 默认 10MB，
+  #       长篇小说纯文本 TXT 可达 10MB+（用户实测 14MB），上传即抛
+  #       MaxUploadSizeExceededException → GlobalExceptionAdvice 兜底 3000。
+  # 现放宽到 100MB 文件 / 110MB 请求（multipart 编码开销约 10-15%），
+  # 同时在 GlobalExceptionAdvice 增加 MaxUploadSizeExceededException → 6306 友好提示。
+  servlet:
+    multipart:
+      max-file-size: 100MB
+      max-request-size: 110MB
+
   # 显式加载 application-local.yml（默认不会被加载）
   # 文件不存在也不会报错（optional: 前缀），保证生产环境无本地配置文件也能启动
   config:

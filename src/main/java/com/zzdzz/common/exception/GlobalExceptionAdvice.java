@@ -19,6 +19,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.stream.Collectors;
@@ -129,6 +130,32 @@ public class GlobalExceptionAdvice {
         String msg = "缺少必填参数: " + e.getParameterName();
         log.warn("{}", msg);
         return Result.error(ResultCode.BAD_REQUEST.getCode(), msg);
+    }
+
+    /**
+     * [2026-08-19 新增] 上传文件超过 multipart 大小限制。
+     *
+     * <p>背景：TXT 长篇小说可达 10MB+，Spring 默认 max-request-size=10MB 直接拒绝，
+     * 此前无专门 handler → 走 3000 兜底（误导性"服务器内部错误"）。
+     * 现返回 6306 NOVEL_PARSE_FILE_TOO_LARGE + 人类可读大小提示。
+     */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public Result<Void> handleMaxUploadSize(MaxUploadSizeExceededException e) {
+        long max = e.getMaxUploadSize();
+        String limit = max > 0 ? formatBytes(max) : "未知";
+        String msg = "上传文件过大（当前限制 " + limit + "），请压缩后重试";
+        log.warn("Max upload size exceeded: {} (limit={})", e.getMessage(), limit);
+        return Result.error(ResultCode.NOVEL_PARSE_FILE_TOO_LARGE.getCode(), msg);
+    }
+
+    private static String formatBytes(long bytes) {
+        if (bytes >= 1024 * 1024) {
+            return (bytes / 1024 / 1024) + "MB";
+        }
+        if (bytes >= 1024) {
+            return (bytes / 1024) + "KB";
+        }
+        return bytes + "B";
     }
 
     /**
