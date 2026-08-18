@@ -241,10 +241,13 @@ public class DefaultChapterSplitService extends AbstractParseStageService implem
         log.info("[Parse/Split] jobId={} 候选清单注入 prompt: prefix={}B fullText={}B candidates={}",
                 jobId, prefix.length(), fullText.length(), candidates.size());
 
+        NovelParseJobDO job = jobMapper.selectById(jobId);
         SkillRequest request = SkillRequest.builder()
                 .skillCode(SKILL_CHAPTER_DETECT)
                 .userInput(composite)
                 .var("candidatesJson", candidatePromptBuilder.asJsonArray(candidates))
+                .modelId(resolveLlmModelId(job))
+                .userId(creatorUserId(job))
                 .build();
         SkillResponse response = skillEngine.invoke(request);
         return parseChapterDetectResponse(response.getContent());
@@ -273,9 +276,12 @@ public class DefaultChapterSplitService extends AbstractParseStageService implem
      * <p>prompt 极简：直接问"有几章 + 分割点"，让 LLM 自行处理。</p>
      */
     List<ChapterBoundary> invokeChapterDetect(long jobId, String fullText) {
+        NovelParseJobDO job = jobMapper.selectById(jobId);
         SkillRequest request = SkillRequest.builder()
                 .skillCode(SKILL_CHAPTER_DETECT)
                 .userInput(fullText)
+                .modelId(resolveLlmModelId(job))
+                .userId(creatorUserId(job))
                 .build();
         SkillResponse response = skillEngine.invoke(request);
 

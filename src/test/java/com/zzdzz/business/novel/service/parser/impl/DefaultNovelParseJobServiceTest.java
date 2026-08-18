@@ -93,6 +93,40 @@ class DefaultNovelParseJobServiceTest {
     }
 
     @Test
+    @DisplayName("startJob：指定 llmModelId → config 持久化 {\"llmModelId\":...}")
+    void startJobWithLlmModelId() {
+        MultipartFile file = mockFile("凡人修仙传.txt", "凡人张三丰在武当山学艺十六年...");
+        ParseStartForm form = new ParseStartForm();
+        form.setFile(file);
+        form.setProjectId(100L);
+        form.setEnableRag(true);
+        form.setLlmModelId(10L);
+
+        long jobId = service.startJob(form);
+
+        assertTrue(jobId > 0L);
+        ArgumentCaptor<NovelParseJobDO> captor = ArgumentCaptor.forClass(NovelParseJobDO.class);
+        verify(jobMapper).insert(captor.capture());
+        assertEquals("{\"llmModelId\":10}", captor.getValue().getConfig());
+    }
+
+    @Test
+    @DisplayName("startJob：未指定 llmModelId → config 保持 {}")
+    void startJobWithoutLlmModelId() {
+        MultipartFile file = mockFile("a.txt", "content");
+        ParseStartForm form = new ParseStartForm();
+        form.setFile(file);
+        form.setProjectId(100L);
+        form.setEnableRag(true);
+
+        service.startJob(form);
+
+        ArgumentCaptor<NovelParseJobDO> captor = ArgumentCaptor.forClass(NovelParseJobDO.class);
+        verify(jobMapper).insert(captor.capture());
+        assertEquals("{}", captor.getValue().getConfig());
+    }
+
+    @Test
     @DisplayName("startJob：file 为 null → 抛 BizException")
     void startJobNullFile() {
         ParseStartForm form = new ParseStartForm();

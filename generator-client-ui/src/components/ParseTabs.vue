@@ -32,8 +32,9 @@ function go(target: ParseTab) {
   }
   const base = target === 'progress' ? '/client/parse/progress' : '/client/parse/result'
   // 有 jobId → 跳详情；无 jobId → 跳任务选择器
-  // 关键：直接字符串拼接，不转 Number（防 19 位 ID 丢精度）
-  router.push(props.jobId && /^\d{10,20}$/.test(String(props.jobId)) ? `${base}/${props.jobId}` : base)
+  // 关键：直接字符串拼接，不转 Number（novel_parse_job 主键为自增 BIGINT，位数不固定，
+  // 不能用雪花 ID 的 \d{10,20} 假设，否则小 ID 会被误判为"无 jobId"）
+  router.push(props.jobId && /^\d{1,20}$/.test(String(props.jobId)) ? `${base}/${props.jobId}` : base)
 }
 </script>
 

@@ -195,6 +195,7 @@ public class DefaultChapterOutlineService extends AbstractParseStageService
      */
     String invokeSkillOnce(ChapterOutlineContext ctx, long jobId, long chapterId) {
         NovelParseChapterDO ch = ctx.chapter();
+        NovelParseJobDO job = jobMapper.selectById(jobId);
         SkillRequest request = SkillRequest.builder()
                 .skillCode(SKILL_CODE)
                 .userInput(ch.getChapterContent() == null ? "" : ch.getChapterContent())
@@ -205,6 +206,8 @@ public class DefaultChapterOutlineService extends AbstractParseStageService
                 .var("ragContext", String.join("\n\n", ctx.ragContext()))
                 .var("headLines", ctx.headLines() == null ? "" : ctx.headLines())
                 .var("tailLines", ctx.tailLines() == null ? "" : ctx.tailLines())
+                .modelId(resolveLlmModelId(job))
+                .userId(creatorUserId(job))
                 .build();
         SkillResponse response = skillEngine.invoke(request);
         if (response == null || response.getContent() == null || response.getContent().isBlank()) {

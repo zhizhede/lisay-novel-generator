@@ -8,6 +8,8 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 小说解析 - 阶段服务模板方法基类。
@@ -64,6 +66,46 @@ public abstract class AbstractParseStageService {
      * 独立 updater bean：跨 bean 调用走 Spring 代理，{@code @Transactional(REQUIRES_NEW)} 生效。
      */
     protected final NovelParseJobUpdater jobUpdater;
+
+    /** config JSON 中用户指定解析模型的键，如 {"llmModelId":123} */
+    private static final Pattern LLM_MODEL_ID_PATTERN = Pattern.compile("\"llmModelId\"\\s*:\\s*(\\d+)");
+
+    /**
+     * 从 job.config 读取用户指定的解析模型 id。
+     *
+     * <p>config 由 {@code DefaultNovelParseJobService.saveToTempFile} 写入，
+     * 形如 {@code {"llmModelId":123}}；未指定 / job 为 null / 解析失败时返回 null，
+     * 各阶段 SkillRequest 携带 null → SkillEngine 回退默认模型。</p>
+     *
+     * @param job 解析任务 DO（可为 null）
+     * @return 用户指定模型 id，无则 null
+     */
+    protected Long resolveLlmModelId(NovelParseJobDO job) {
+        if (job == null || job.getConfig() == null || job.getConfig().isBlank()) {
+            return null;
+        }
+        try {
+            Matcher m = LLM_MODEL_ID_PATTERN.matcher(job.getConfig());
+            return m.find() ? Long.valueOf(m.group(1)) : null;
+        } catch (Exception e) {
+            log.warn("[Parse] jobId={} 解析 config.llmModelId 失败，回退默认模型: {}",
+                    job.getId(), job.getConfig(), e);
+            return null;
+        }
+    }
+
+    /**
+     * 解析任务的创建者 userId。
+     *
+     * <p>模型路由 {@code ModelRouter.resolveById(modelId, userId)} 的三层校验
+     * （GLOBAL ∪ 本人私有）需要该 userId；job 为 null 时返回 null。</p>
+     *
+     * @param job 解析任务 DO（可为 null）
+     * @return 创建者 userId，无则 null
+     */
+    protected Long creatorUserId(NovelParseJobDO job) {
+        return job == null ? null : job.getCreatedBy();
+    }
 
     /**
      * 当前阶段枚举。

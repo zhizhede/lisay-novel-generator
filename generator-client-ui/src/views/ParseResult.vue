@@ -35,12 +35,12 @@ const userStore = useUserStore()
 const isLoggedIn = computed(() => userStore.isLoggedIn())
 
 const rawJobId = computed(() => route.params.jobId)
-// 一律用 string 处理（雪花 ID 19 位超过 JS Number 安全精度）
+// 一律用 string 处理（novel_parse_job 主键为自增 BIGINT，位数不固定，不能用雪花 ID 的 \d{10,20} 假设）
 const jobId = computed<JobId | ''>(() => {
   const v = rawJobId.value
   if (v === undefined || v === null || v === '') return ''
   const s = String(v)
-  return /^\d{10,20}$/.test(s) ? s : ''
+  return /^\d{1,20}$/.test(s) ? s : ''
 })
 const hasJobId = computed(() => jobId.value !== '')
 

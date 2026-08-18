@@ -13,10 +13,10 @@
  * </ul>
  *
  * <h2>重要：jobId 一律用字符串</h2>
- * <p>后端使用雪花算法生成 {@code Long} 类型 ID（19 位十进制）。前端 JavaScript Number
- * 最大安全整数为 {@code Number.MAX_SAFE_INTEGER = 2^53 - 1 = 9007199254740991}（约 16 位），
- * 19 位 ID 转 Number 会丢精度（末位被吞）。所有接收 jobId 的地方必须用 string 类型，
- * 字符串拼接路径，<b>严禁</b>调用 {@code Number(jobId)}。</p>
+ * <p>后端 {@code novel_parse_job} 主键为自增 {@code BIGINT}（{@code @TableId(AUTO)}），
+ * ID 位数不固定（当前从 1 开始累加）。前端统一用 string 类型接收与传递 jobId：
+ * 字符串拼接路径，<b>严禁</b>调用 {@code Number(jobId)} 后再拼回路径——
+ * 若未来主键改为雪花算法（19 位十进制），Number 转换会丢精度（末位被吞）导致后端查不到。</p>
  *
  * @author novel-generator
  * @since 2026-08-08
@@ -25,7 +25,7 @@ import request from './request'
 
 // ──────────── 类型定义 ────────────
 
-/** 解析任务 id —— 一律用 string 避免 JS Number 精度丢失（雪花算法 19 位超过 Number.MAX_SAFE_INTEGER） */
+/** 解析任务 id —— 一律用 string 接收与传递（novel_parse_job 主键为自增 BIGINT，位数不固定） */
 export type JobId = string
 
 /** 解析任务阶段 */
@@ -50,7 +50,7 @@ export interface ChapterInstruction {
 /** 解析任务详情 */
 export interface ParseJobDetail {
   job: {
-    /** jobId：后端是 Long，前端必须按 string 处理（避免 19 位 ID 丢精度） */
+    /** jobId：后端是自增 Long，前端统一按 string 处理 */
     id: JobId
     projectId: number
     fileName: string
@@ -112,7 +112,7 @@ export interface ParseSseEvent {
 /**
  * 上传 TXT 启动解析。
  *
- * <p>返回类型是 {@code string}，因为雪花 ID 19 位超过 JS Number 安全精度。
+ * <p>返回类型是 {@code string}（novel_parse_job 主键为自增 BIGINT，后端以字符串返回 jobId）。
  * 前端必须按 string 处理：{@code String(returnedJobId)}（axios 已自动转，但 TS 类型明确标注）。</p>
  *
  * <h3>修复 Network Error（2026-08-16）</h3>
@@ -153,14 +153,34 @@ export function uploadParse(form: {
   }
   return request.post<JobId>('/client/parser/parse', data, {
     timeout: 60_000, // 14MB 文件上传 + multipart 解析默认 30s 偏紧
+    // [2026-08-19 根因修复] 双保险：显式删除实例级可能存在的 application/json。
+    // axios v1 中 header 值为 false 表示"删除该头"。若保留 application/json，
+    // axios transformRequest 会把 FormData JSON.stringify(formDataToJSON) 成
+    // {"file":{"uid":...}}，后端 @RequestParam MultipartFile 拿不到文件。
+    // 删除后浏览器自动生成 multipart/form-data; boundary=...。
+    headers: { 'Content-Type': false },
     transformResponse: [
-      // 关键：强制以字符串接收响应体，避免 axios 默认 JSON.parse 把 Long 转 Number 丢精度
+      // 关键：响应体解包策略（2026-08-19 修复 [object Object] 吞错 bug）
+      //
+      // 之前写法 `String(obj?.data ?? obj)` 有两个致命问题：
+      //   1. 业务错误（HTTP 200 + data=null）时 `null ?? obj` 回退整个 Result 对象，
+      //      String(对象) = "[object Object]" → request.ts 拦截器读 body.code 时
+      //      body 已是字符串 → code===undefined 走成功分支 → 错误被静默吞掉；
+      //   2. 前端误报"任务已启动"，实际 job 未创建，列表为空。
+      //
+      // 现在：
+      //   - 成功（code===0 且 data 存在）：保留 Result 对象结构，仅把 data（jobId 自增 Long）
+      //     强制转 string，避免 axios 默认 JSON.parse 把 Long 转 Number 丢精度；
+      //   - 失败：原样返回 Result 对象，让 request.ts 拦截器能读到 code/message 弹错误。
       (raw) => {
         try {
           const obj = typeof raw === 'string' ? JSON.parse(raw) : raw
-          return String(obj?.data ?? obj)
+          if (obj && typeof obj === 'object' && obj.code === 0 && obj.data != null) {
+            return { ...obj, data: String(obj.data) }
+          }
+          return obj
         } catch {
-          return String(raw)
+          return raw
         }
       },
     ],

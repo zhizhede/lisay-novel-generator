@@ -184,11 +184,14 @@ public class DefaultCharacterExtractService extends AbstractParseStageService
      * 单次 skill 调用（逐章）。
      */
     String invokeSkillPerChapter(NovelParseChapterDO chapter, long jobId) {
+        NovelParseJobDO job = jobMapper.selectById(jobId);
         SkillRequest request = SkillRequest.builder()
                 .skillCode(SKILL_CODE_PER_CHAPTER)
                 .userInput(chapter.getChapterContent() == null ? "" : chapter.getChapterContent())
                 .var("chapterTitle", chapter.getChapterTitle() == null ? "" : chapter.getChapterTitle())
                 .var("chapterIndex", String.valueOf(chapter.getChapterIndex()))
+                .modelId(resolveLlmModelId(job))
+                .userId(creatorUserId(job))
                 .build();
         SkillResponse response = skillEngine.invoke(request);
         if (response == null || response.getContent() == null) {
@@ -201,8 +204,11 @@ public class DefaultCharacterExtractService extends AbstractParseStageService
      * 跨章聚合 LLM 调用（含指数退避）。
      */
     String aggregateCharacters(long jobId, List<String> perChapterRaw) throws Exception {
+        NovelParseJobDO job = jobMapper.selectById(jobId);
+        Long modelId = resolveLlmModelId(job);
+        Long userId = creatorUserId(job);
         return BackoffRetry.execute(
-                () -> invokeSkillAggregate(perChapterRaw),
+                () -> invokeSkillAggregate(perChapterRaw, modelId, userId),
                 BackoffRetry.DEFAULT_MAX_ATTEMPTS,
                 initialBackoffMs,
                 e -> true,  // 默认重试所有异常（同上，避免 retryable.test(e) NPE）
@@ -214,10 +220,19 @@ public class DefaultCharacterExtractService extends AbstractParseStageService
      * 单次 skill 调用（聚合）。
      */
     String invokeSkillAggregate(List<String> perChapterRaw) {
+        return invokeSkillAggregate(perChapterRaw, null, null);
+    }
+
+    /**
+     * 单次 skill 调用（聚合），支持指定解析模型。
+     */
+    String invokeSkillAggregate(List<String> perChapterRaw, Long modelId, Long userId) {
         String joinedRaw = String.join("\n\n---\n\n", perChapterRaw);
         SkillRequest request = SkillRequest.builder()
                 .skillCode(SKILL_CODE_AGGREGATE)
                 .userInput(joinedRaw)
+                .modelId(modelId)
+                .userId(userId)
                 .build();
         SkillResponse response = skillEngine.invoke(request);
         if (response == null || response.getContent() == null) {

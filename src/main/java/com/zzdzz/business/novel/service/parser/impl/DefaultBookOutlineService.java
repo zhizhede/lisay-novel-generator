@@ -144,8 +144,12 @@ public class DefaultBookOutlineService extends AbstractParseStageService
     String generateBookOutline(List<NovelParseChapterDO> chapters,
                                 List<NovelParseCharacterDO> characters,
                                 long jobId) throws Exception {
+        // 用户指定解析模型（仅解析一次，重试循环复用）
+        NovelParseJobDO job = jobMapper.selectById(jobId);
+        Long modelId = resolveLlmModelId(job);
+        Long userId = creatorUserId(job);
         return BackoffRetry.execute(
-                () -> invokeSkill(chapters, characters),
+                () -> invokeSkill(chapters, characters, modelId, userId),
                 BackoffRetry.DEFAULT_MAX_ATTEMPTS,
                 initialBackoffMs,
                 e -> e != null && (e.getMessage() == null
@@ -157,10 +161,19 @@ public class DefaultBookOutlineService extends AbstractParseStageService
     }
 
     /**
-     * 单次 skill 调用。
+     * 单次 skill 调用（兼容测试 / 未指定模型场景，回退默认模型）。
      */
     String invokeSkill(List<NovelParseChapterDO> chapters,
                        List<NovelParseCharacterDO> characters) {
+        return invokeSkill(chapters, characters, null, null);
+    }
+
+    /**
+     * 单次 skill 调用，支持指定解析模型。
+     */
+    String invokeSkill(List<NovelParseChapterDO> chapters,
+                       List<NovelParseCharacterDO> characters,
+                       Long modelId, Long userId) {
         StringBuilder userInput = new StringBuilder();
         userInput.append("# 章纲列表\n\n");
         for (NovelParseChapterDO ch : chapters) {
@@ -184,6 +197,8 @@ public class DefaultBookOutlineService extends AbstractParseStageService
                 .userInput(userInput.toString())
                 .var("chapterCount", String.valueOf(chapters.size()))
                 .var("characterCount", String.valueOf(characters.size()))
+                .modelId(modelId)
+                .userId(userId)
                 .build();
         SkillResponse response = skillEngine.invoke(request);
         if (response == null || response.getContent() == null || response.getContent().isBlank()) {

@@ -33,7 +33,7 @@ import java.util.Map;
  *   POST  /api/client/parser/{jobId}/review 提交审核指令（MERGE/SPLIT/RENAME/DELETE/APPROVE）
  *   POST  /api/client/parser/{jobId}/confirm 用户确认（推下一阶段）
  *   GET   /api/client/parser                任务列表（按项目筛选）
- *   DELETE /api/client/parser/{jobId}       软删除任务（仅 COMPLETED/FAILED）
+ *   DELETE /api/client/parser/{jobId}       软删除任务（[2026-08-19 放宽] 任意状态可删，运行中自动置 CANCELED）
  * </pre>
  *
  * <h2>权限码</h2>
@@ -161,7 +161,7 @@ public class ClientNovelParseController {
         return Result.success(jobService.listJobs(projectId, page, size));
     }
 
-    // ───── 软删除（仅 COMPLETED / FAILED 可删，运行中任务必须先 cancel 或等待完成） ─────
+    // ───── 软删除（[2026-08-19 放宽] 任意状态可删；运行中任务后端会自动置 CANCELED 停止解析） ─────
 
     @DeleteMapping("/{jobId}")
     @RequireLogin

@@ -21,6 +21,7 @@ import {
   type JobId,
 } from '@/api/parser'
 import { listMyProjects } from '@/api/my-novel'
+import { listModels, type AiModelVO } from '@/api/ai'
 import ParseTabs from '@/components/ParseTabs.vue'
 import LoginGuide from '@/components/LoginGuide.vue'
 import { useUserStore } from '@/stores/user'
@@ -52,6 +53,20 @@ async function loadProjects() {
   }
 }
 
+// ──── 解析 AI 模型选择 ────
+const models = ref<AiModelVO[]>([])
+const selectedModelId = ref<number | null>(null)
+async function loadModels() {
+  try {
+    models.value = await listModels()
+    const def = models.value.find((m) => m.isDefault && m.modelType === 'CHAT')
+    if (def) selectedModelId.value = def.id
+    else if (models.value.length > 0) selectedModelId.value = models.value[0].id
+  } catch (e) {
+    console.warn('[ParseUpload] 加载模型列表失败', e)
+  }
+}
+
 // ──── 上传表单 ────
 const file = ref<File | null>(null)
 const reviewTimeout = ref(30)
@@ -59,16 +74,30 @@ const enableRag = ref(true)
 const uploading = ref(false)
 const dragOver = ref(false)
 
+/** 上传大小上限（100MB），与后端 spring.servlet.multipart.max-file-size 保持一致 */
+const MAX_FILE_SIZE = 100 * 1024 * 1024
+
+function checkFile(f: File): boolean {
+  if (f.size > MAX_FILE_SIZE) {
+    ElMessage.error(`文件过大（${(f.size / 1024 / 1024).toFixed(1)}MB），超过 100MB 限制，请压缩后重试`)
+    return false
+  }
+  return true
+}
+
 function onFileChange(uploadFile: { raw?: File }) {
-  if (uploadFile?.raw) {
-    file.value = uploadFile.raw
+  const f = uploadFile?.raw
+  if (f && checkFile(f)) {
+    file.value = f
   }
 }
 function onDrop(e: DragEvent) {
   dragOver.value = false
   const f = e.dataTransfer?.files?.[0]
   if (f && (f.name.endsWith('.txt') || f.type === 'text/plain')) {
-    file.value = f
+    if (checkFile(f)) {
+      file.value = f
+    }
   } else {
     ElMessage.warning('请上传 .txt 文件')
   }
@@ -77,15 +106,26 @@ function onDrop(e: DragEvent) {
 /**
  * 错误响应可能包含后端返回的 code / data，
  * 用于判断"同名任务已存在"以跳转到对应任务详情。
+ *
+ * <p>[2026-08-19] 兼容两层错误形态：request.ts 拦截器 reject 的 Error 已挂
+ * {@code code} 与 {@code response.data}（完整 Result 对象）；旧路径 / 网络层
+ * Error 只有 message，退化为关键词 + jobId 正则兜底。</p>
  */
 function extractDuplicateJobId(err: unknown): string | null {
-  const e = err as { response?: { data?: { code?: number; data?: unknown; message?: string } }; message?: string }
-  const data = e?.response?.data
-  if (!data) return null
-  if (data.code !== 6208) return null // NOVEL_PARSE_DUPLICATE_FILE
+  const e = err as {
+    code?: number
+    response?: { data?: { code?: number; message?: string } }
+    message?: string
+  }
+  const respData = e?.response?.data
+  const code = respData?.code ?? e?.code
+  // 1) 有明确业务码：非 6208 直接放行（不是同名任务）
+  if (code !== undefined && code !== 6208) return null // NOVEL_PARSE_DUPLICATE_FILE
+  // 2) message 兜底：拿不到 code 时靠关键词判断，避免误吞其他错误
+  const msg = String(respData?.message ?? e?.message ?? '')
+  if (code === undefined && !/同名|jobId=/.test(msg)) return null
   // 后端 message 形如："已有同名解析任务在运行中（jobId=2085987667427332098, ...）"
-  const m = String(data.message || '')
-  const match = m.match(/jobId=(\d+)/)
+  const match = msg.match(/jobId=(\d+)/)
   // 关键：返回字符串，保留 19 位精度
   return match ? match[1] : null
 }
@@ -107,6 +147,8 @@ async function startParse() {
       projectId: projectId.value,
       reviewTimeoutSeconds: reviewTimeout.value,
       enableRag: enableRag.value,
+      // 用户指定解析 AI：null → 后端各阶段回退默认模型
+      llmModelId: selectedModelId.value ?? undefined,
     })
     // 兜底再 String 一次（防上游类型漂移）
     const jobId: JobId = String(rawJobId)
@@ -192,10 +234,11 @@ async function deleteJob(jobId: JobId) {
 
   try {
     if (isRunning) {
+      // [2026-08-19 放宽] 后端已允许删除运行中任务（软删 + 置 CANCELED 停止解析）
       await ElMessageBox.confirm(
-        '任务正在解析中（stage=' + stage + '），后端不允许删除运行中的任务。\n确定要继续吗？后端将返回错误。',
-        '运行中任务保护',
-        { confirmButtonText: '仍然尝试删除', cancelButtonText: '取消', type: 'warning' },
+        '任务正在解析中（stage=' + stage + '），删除后将停止解析且不可恢复。\n确定删除吗？',
+        '删除运行中任务',
+        { confirmButtonText: '仍要删除', cancelButtonText: '取消', type: 'warning' },
       )
     } else if (isZombie) {
       await ElMessageBox.confirm(
@@ -219,6 +262,7 @@ async function deleteJob(jobId: JobId) {
 
 onMounted(async () => {
   if (!isLoggedIn.value) return
+  await loadModels()
   await loadProjects()
   await loadJobs()
 })
@@ -277,6 +321,17 @@ const fileSizeText = computed(() => {
         <el-form-item label="审核倒计时">
           <el-input-number v-model="reviewTimeout" :min="10" :max="120" :step="5" />
           <span style="margin-left: 12px; color: #909399; font-size: 13px;">秒（默认 30）</span>
+        </el-form-item>
+        <el-form-item label="解析 AI">
+          <el-select v-model="selectedModelId" placeholder="选择解析用模型" clearable style="width: 100%;">
+            <el-option
+              v-for="m in models"
+              :key="m.id"
+              :label="`${m.modelName} (${m.modelCode})${m.isDefault ? ' · 默认' : ''}`"
+              :value="m.id"
+            />
+          </el-select>
+          <span style="margin-left: 12px; color: #909399; font-size: 13px;">切章 / 章纲 / 人物 / 全书大纲均使用该模型</span>
         </el-form-item>
         <el-form-item label="启用 RAG">
           <el-switch v-model="enableRag" />

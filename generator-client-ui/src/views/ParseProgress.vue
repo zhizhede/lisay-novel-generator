@@ -46,8 +46,8 @@ const isLoggedIn = computed(() => userStore.isLoggedIn())
 const rawJobId = computed(() => route.params.jobId)
 
 /**
- * jobId 一律以 string 形式从 URL 参数读取 / 传给 API（雪花 ID 19 位超过 Number.MAX_SAFE_INTEGER，
- * 用 Number() 会丢精度，导致后端查不到记录）。
+ * jobId 一律以 string 形式从 URL 参数读取 / 传给 API（novel_parse_job 主键为自增 BIGINT，
+ * 位数不固定，不能用雪花 ID 的 \d{10,20} 假设，否则自增小 ID 会被误判为"无 jobId"）。
  *
  * 兜底逻辑：路由参数缺失或非纯数字串时返回空串（让调用方走"任务选择器"分支），
  * 而不是拼出 /parser/NaN/stream 让后端返回 6009。
@@ -56,7 +56,7 @@ const jobId = computed<JobId | ''>(() => {
   const v = rawJobId.value
   if (v === undefined || v === null || v === '') return ''
   const s = String(v)
-  return /^\d{10,20}$/.test(s) ? s : ''
+  return /^\d{1,20}$/.test(s) ? s : ''
 })
 const hasJobId = computed(() => jobId.value !== '')
 
@@ -116,9 +116,10 @@ async function deleteCurrentJob() {
   const isZombie = stage === 'PENDING'
   try {
     if (isRunning) {
+      // [2026-08-19 放宽] 后端已允许删除运行中任务（软删 + 置 CANCELED 停止解析）
       await ElMessageBox.confirm(
-        '任务正在解析中（stage=' + stage + '），后端不允许删除运行中的任务。',
-        '运行中任务保护', { confirmButtonText: '仍然尝试', cancelButtonText: '取消', type: 'warning' })
+        '任务正在解析中（stage=' + stage + '），删除后将停止解析且不可恢复。\n确定删除吗？',
+        '删除运行中任务', { confirmButtonText: '仍要删除', cancelButtonText: '取消', type: 'warning' })
     } else if (isZombie) {
       await ElMessageBox.confirm(
         `任务 ${jobId.value} 处于 PENDING 状态（可能未真正启动），确定删除并清理吗？`,

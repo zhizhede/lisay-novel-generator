@@ -39,7 +39,9 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 默认解析任务服务实现（M2.7）。
@@ -92,7 +94,7 @@ public class DefaultNovelParseJobService implements NovelParseJobService {
         }
 
         // ① 保存文件
-        long jobId = saveToTempFile(file, form.getProjectId(), currentUserId);
+        long jobId = saveToTempFile(file, form.getProjectId(), currentUserId, form.getLlmModelId());
 
         // ② 启动 Orchestrator 异步执行 —— 必须在主事务 commit 之后才发起！
         //
@@ -157,9 +159,13 @@ public class DefaultNovelParseJobService implements NovelParseJobService {
     /**
      * 保存上传文件 + 创建 job 记录。
      *
+     * @param file       上传的 TXT 文件
+     * @param projectId  关联项目 id
+     * @param userId     当前用户 id
+     * @param llmModelId 用户指定用于解析的模型 id（可选，null → 各阶段用默认模型）
      * @return jobId（AUTO 自增主键）
      */
-    long saveToTempFile(MultipartFile file, Long projectId, Long userId) {
+    long saveToTempFile(MultipartFile file, Long projectId, Long userId, Long llmModelId) {
         try {
             Files.createDirectories(TMP_DIR);
         } catch (IOException e) {
@@ -186,18 +192,22 @@ public class DefaultNovelParseJobService implements NovelParseJobService {
         );
         if (existing != null) {
             ParseStage existingStage = safeParseStage(existing.getStage());
-            // 真正运行中（UPLOADED / 切章 / 审核等待 / 章纲 / 人物 / 全书大纲）：拒绝重传
             if (isRunningStage(existingStage)) {
-                throw new BizException(ResultCode.NOVEL_PARSE_DUPLICATE_FILE,
-                        "已有同名解析任务在运行中（jobId=" + existing.getId() + ", stage=" + existingStage
-                                + "），请前往进度页查看或等待完成后重试");
-            }
-            // 僵尸任务（PENDING，job 创建后 orchestrator 未启动）或失败：自动软删，让用户重传
-            log.info("[ParseJob] 清理已结束的同名任务 oldJobId={} stage={}", existing.getId(), existingStage);
-            softDeleteJob(existing.getId(), userId);
-            // 已完成：友好提示（但因下面会软删，理论上不会走到这里，留作兜底）
-            if (existingStage == ParseStage.COMPLETED) {
-                log.warn("[ParseJob] 软删除已完成任务 oldJobId={}，前端可提示用户先去结果页查看", existing.getId());
+                // [2026-08-19 放宽] 同名任务仍在运行 → 不抛 6208 拒绝，
+                // 自动重命名新文件（如 序章.txt → 序章(1).txt）后正常新建。
+                // 背景：任务卡在 CHARACTER_EXTRACT 等阶段时用户无法删除旧任务，
+                //       也无法重传同名文件，只能干等。重命名后两条任务并存。
+                originalName = uniqueFileName(projectId, originalName);
+                log.info("[ParseJob] 已有同名运行中任务（oldJobId={}, stage={}），新任务重命名为 {}",
+                        existing.getId(), existingStage, originalName);
+            } else {
+                // 僵尸任务（PENDING，job 创建后 orchestrator 未启动）或失败/完成：自动软删，让用户重传
+                log.info("[ParseJob] 清理已结束的同名任务 oldJobId={} stage={}", existing.getId(), existingStage);
+                softDeleteJob(existing.getId(), userId);
+                // 已完成：友好提示（但因下面会软删，理论上不会走到这里，留作兜底）
+                if (existingStage == ParseStage.COMPLETED) {
+                    log.warn("[ParseJob] 软删除已完成任务 oldJobId={}，前端可提示用户先去结果页查看", existing.getId());
+                }
             }
         }
 
@@ -212,7 +222,7 @@ public class DefaultNovelParseJobService implements NovelParseJobService {
         job.setStatus(INITIAL_STATUS);
         job.setProgress((short) 0);
         job.setCurrentStage(INITIAL_STAGE);
-        job.setConfig("{}");
+        job.setConfig(llmModelId == null ? "{}" : "{\"llmModelId\":" + llmModelId + "}");
         job.setResultSummary("{}");
         job.setStartTime(OffsetDateTime.now());
         jobMapper.insert(job);
@@ -333,24 +343,38 @@ public class DefaultNovelParseJobService implements NovelParseJobService {
     @Override
     public void deleteJob(long jobId) {
         NovelParseJobDO job = checkOwnership(jobId);
-
-        // 保护：仅拒绝真正运行中的任务。
-        // PENDING（僵尸任务）/ COMPLETED / FAILED 都允许直接删除。
-        ParseStage stage = safeParseStage(job.getStage());
-        if (isRunningStage(stage)) {
-            throw new BizException(ResultCode.NOVEL_PARSE_JOB_INVALID_STATE,
-                    "运行中任务（stage=" + stage + "）不允许删除，请先取消或等待完成后重试");
-        }
-
         Long currentUserId = UserContext.getUserId();
-        int affected = jobMapper.update(null,
-                new LambdaUpdateWrapper<NovelParseJobDO>()
-                        .eq(NovelParseJobDO::getId, jobId)
-                        .eq(NovelParseJobDO::getDeleted, (short) 0)
-                        .set(NovelParseJobDO::getDeleted, (short) 1)
-                        .set(NovelParseJobDO::getUpdatedBy,
-                                currentUserId == null ? "system" : String.valueOf(currentUserId))
-        );
+        String operator = currentUserId == null ? "system" : String.valueOf(currentUserId);
+
+        // [2026-08-19 放宽] 运行中任务也允许删除，不再拦截。
+        // 背景：任务卡在 CHARACTER_EXTRACT 等阶段时（LLM 调用挂起/线程未退出），
+        //       status 仍是 RUNNING，旧逻辑按 stage 判断"运行中"→ 删除被拒，
+        //       且同名重传也被 6208 拒绝，用户完全无法自救。
+        // 策略：软删 + 置 CANCELED。异步 Pipeline 线程下一次 jobUpdater.selectById
+        //       （MP 逻辑删除自动过滤 deleted=1 → 返回 null）即停止推进，不会"复活"记录。
+        ParseStatus status = job.getStatus() == null ? null : ParseStatus.fromCode(job.getStatus());
+        boolean alive = status == ParseStatus.PENDING || status == ParseStatus.RUNNING || status == ParseStatus.PAUSED;
+
+        int affected;
+        if (alive) {
+            affected = jobMapper.update(null,
+                    new LambdaUpdateWrapper<NovelParseJobDO>()
+                            .eq(NovelParseJobDO::getId, jobId)
+                            .eq(NovelParseJobDO::getDeleted, (short) 0)
+                            .set(NovelParseJobDO::getDeleted, (short) 1)
+                            .set(NovelParseJobDO::getStatus, ParseStatus.CANCELED.code())
+                            .set(NovelParseJobDO::getEndTime, OffsetDateTime.now())
+                            .set(NovelParseJobDO::getUpdatedBy, operator)
+            );
+        } else {
+            affected = jobMapper.update(null,
+                    new LambdaUpdateWrapper<NovelParseJobDO>()
+                            .eq(NovelParseJobDO::getId, jobId)
+                            .eq(NovelParseJobDO::getDeleted, (short) 0)
+                            .set(NovelParseJobDO::getDeleted, (short) 1)
+                            .set(NovelParseJobDO::getUpdatedBy, operator)
+            );
+        }
         if (affected == 0) {
             // 已被并发删除
             log.warn("[ParseJob] jobId={} 删除失败（影响行数=0，可能已被其他操作软删）", jobId);
@@ -375,7 +399,8 @@ public class DefaultNovelParseJobService implements NovelParseJobService {
                                 currentUserId == null ? "system" : String.valueOf(currentUserId))
         );
 
-        log.info("[ParseJob] jobId={} 已软删除（fileName={}, stage={}）", jobId, job.getFileName(), stage);
+        log.info("[ParseJob] jobId={} 已软删除（fileName={}, stage={}, status={}）",
+                jobId, job.getFileName(), job.getStage(), status);
     }
 
     @Override
@@ -481,6 +506,39 @@ public class DefaultNovelParseJobService implements NovelParseJobService {
                 || stage == ParseStage.CHAPTER_OUTLINE
                 || stage == ParseStage.CHARACTER_EXTRACT
                 || stage == ParseStage.BOOK_OUTLINE;
+    }
+
+    /**
+     * [2026-08-19 新增] 在 projectId 内为文件名生成唯一名称。
+     *
+     * <p>同名任务（运行中）不再拒绝，而是追加序号：{@code 序章.txt} → {@code 序章(1).txt} →
+     * {@code 序章(2).txt} …，直到与已有未删任务文件名不冲突。</p>
+     */
+    private String uniqueFileName(Long projectId, String originalName) {
+        List<NovelParseJobDO> jobs = jobMapper.selectList(
+                new LambdaQueryWrapper<NovelParseJobDO>()
+                        .eq(NovelParseJobDO::getProjectId, projectId)
+                        .eq(NovelParseJobDO::getDeleted, (short) 0)
+                        .select(NovelParseJobDO::getFileName)
+        );
+        Set<String> used = new HashSet<>();
+        for (NovelParseJobDO j : jobs) {
+            if (j.getFileName() != null) {
+                used.add(j.getFileName());
+            }
+        }
+        if (!used.contains(originalName)) {
+            return originalName;
+        }
+        int dot = originalName.lastIndexOf('.');
+        String base = dot > 0 ? originalName.substring(0, dot) : originalName;
+        String ext = dot > 0 ? originalName.substring(dot) : "";
+        for (int i = 1; ; i++) {
+            String candidate = base + "(" + i + ")" + ext;
+            if (!used.contains(candidate)) {
+                return candidate;
+            }
+        }
     }
 
     /**
