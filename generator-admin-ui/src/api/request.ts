@@ -30,6 +30,79 @@ const TOKEN_INVALID_CODES: ReadonlySet<number> = new Set([1001, 1002, 1003])
 const HTTP_UNAUTHORIZED = 401
 
 /**
+ * Refresh token 在 localStorage 中的 key（与 Login.vue 写入保持一致）。
+ */
+const REFRESH_TOKEN_KEY = 'refreshToken'
+
+/** Refresh 接口路径（相对 baseURL，与后端 /api/admin/refresh 对齐）。 */
+const REFRESH_PATH = '/admin/refresh'
+
+/**
+ * 裸 Axios 实例：不挂任何拦截器，专用于 Refresh Token 续期请求。
+ *
+ * <p>必须独立于 {@code request} 实例，否则续期请求会：
+ * <ol>
+ *   <li>请求拦截器附带已过期的旧 token（白名单接口虽不校验，但不干净）</li>
+ *   <li>响应拦截器在续期接口自身返回 1003 时递归触发续期 → 死循环</li>
+ * </ol>
+ */
+const rawAxios: AxiosInstance = axios.create({
+  baseURL: '/admin-api',
+  timeout: 30000,
+  headers: { 'Content-Type': 'application/json' },
+})
+
+/**
+ * 续期并发去重：多个并发请求同时 token 失效时，只发一次 refresh 请求，
+ * 其余请求 await 同一个 promise，避免雪崩。
+ */
+let refreshPromise: Promise<boolean> | null = null
+
+/**
+ * 用 refreshToken 换发新的 access token（静默续期）。
+ *
+ * <p>成功时同步更新 localStorage 的 token / refreshToken，返回 true；
+ * 失败（无 refreshToken / 接口报错 / 业务失败）返回 false。
+ */
+function tryRefreshToken(): Promise<boolean> {
+  if (refreshPromise) return refreshPromise
+  refreshPromise = (async () => {
+    const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY)
+    if (!refreshToken) return false
+    try {
+      const resp = await rawAxios.post<{
+        code: number
+        data?: { token?: string; refreshToken?: string }
+      }>(REFRESH_PATH, { refreshToken })
+      const body = resp.data
+      if (body.code === 0 && body.data?.token) {
+        localStorage.setItem('token', body.data.token)
+        if (body.data.refreshToken) {
+          localStorage.setItem(REFRESH_TOKEN_KEY, body.data.refreshToken)
+        }
+        return true
+      }
+      return false
+    } catch {
+      return false
+    } finally {
+      refreshPromise = null
+    }
+  })()
+  return refreshPromise
+}
+
+/** 是否 refresh 接口自身的请求（防止续期接口报错时递归续期）。 */
+function isRefreshRequest(url: string | undefined): boolean {
+  return !!url && url.includes(REFRESH_PATH)
+}
+
+/** 该请求是否已续期重放过一次（防止无限重放）。 */
+function hasAuthRetried(config: { _authRetried?: boolean } | undefined): boolean {
+  return !!config?._authRetried
+}
+
+/**
  * 防并发标志位：多个并发请求同时拿到 1003 时，保证只跳一次 / 只弹一次。
  */
 let isRedirectingToLogin = false
@@ -66,6 +139,8 @@ function handleAuthFailure(from: string): void {
   localStorage.removeItem('adminName')
   localStorage.removeItem('admin_permissions')
   localStorage.removeItem('admin_me')
+  // 续期失败说明 refreshToken 也已失效，一并清理，避免残留脏数据
+  localStorage.removeItem(REFRESH_TOKEN_KEY)
 
   // 跳转登录页（保留来源路径，登录后回跳）
   const redirect =
@@ -159,7 +234,7 @@ request.interceptors.request.use(
 
 // ============ 响应拦截器：统一处理业务错误码 + token 失效跳转 + traceId 回写 ============
 request.interceptors.response.use(
-  (response: AxiosResponse) => {
+  async (response: AxiosResponse) => {
     const body = response.data ?? {}
     const code = body.code as number | undefined
     const message = body.message as string | undefined
@@ -173,8 +248,19 @@ request.interceptors.response.use(
       return body.data ?? response.data
     }
 
-    // Token 失效 → 静默跳登录（不弹错误 toast，避免与登录提示叠加）
+    // Token 失效 → 先尝试静默续期（refreshToken 换新 token），成功则重放原请求；
+    // 续期失败才跳登录（不弹错误 toast，避免与登录提示叠加）
     if (TOKEN_INVALID_CODES.has(code)) {
+      const config = response.config as InternalAxiosRequestConfig & {
+        _authRetried?: boolean
+      }
+      if (!isRefreshRequest(config?.url) && !hasAuthRetried(config)) {
+        const refreshed = await tryRefreshToken()
+        if (refreshed) {
+          // 重放原请求：请求拦截器会自动带上新 token
+          return request({ ...config, _authRetried: true })
+        }
+      }
       handleAuthFailure(getCurrentPath())
       return Promise.reject(
         new Error(message || '登录已过期，请重新登录'),
@@ -186,7 +272,7 @@ request.interceptors.response.use(
     ElMessage.error(`${message || '请求失败'}${traceIdSuffix}`)
     return Promise.reject(new Error(message || 'Error'))
   },
-  (error) => {
+  async (error) => {
     // HTTP 层错误（如 401 / 网络异常 / 后端 500）
     const status = error.response?.status
     const backendMsg = error.response?.data?.message as string | undefined
@@ -196,6 +282,15 @@ request.interceptors.response.use(
     syncTraceIdFromResponse(backendTraceId)
 
     if (status === HTTP_UNAUTHORIZED) {
+      const config = error.config as InternalAxiosRequestConfig & {
+        _authRetried?: boolean
+      }
+      if (!isRefreshRequest(config?.url) && !hasAuthRetried(config)) {
+        const refreshed = await tryRefreshToken()
+        if (refreshed) {
+          return request({ ...config, _authRetried: true })
+        }
+      }
       handleAuthFailure(getCurrentPath())
       return Promise.reject(new Error('登录已过期，请重新登录'))
     }

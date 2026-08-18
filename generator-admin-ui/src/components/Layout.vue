@@ -168,6 +168,7 @@ function handleLogout() {
   }).then(() => {
     localStorage.removeItem('token')
     localStorage.removeItem('adminName')
+    localStorage.removeItem('refreshToken')
     const { clearAuthCache } = require('@/api/auth')
     clearAuthCache()
     ElMessage.success('已退出登录')

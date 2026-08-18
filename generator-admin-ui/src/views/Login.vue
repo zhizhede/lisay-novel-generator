@@ -47,6 +47,10 @@ async function onSubmit() {
       })
       localStorage.setItem('token', resp.token)
       localStorage.setItem('adminName', resp.adminName || '管理员')
+      // 缓存 refresh token：token 过期后由 request.ts 拦截器自动续期，避免强制重新登录
+      if (resp.refreshToken) {
+        localStorage.setItem('refreshToken', resp.refreshToken)
+      }
       await loadAuthContext()
       ElMessage.success('登录成功')
       router.push(resolveRedirectTarget())

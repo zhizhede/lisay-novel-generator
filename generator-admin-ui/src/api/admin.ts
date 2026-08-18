@@ -91,6 +91,10 @@ export interface ResetPasswordResp {
 export const adminLogin = (data: LoginReq) =>
   request.post<AdminLoginResp>('/admin/login', data)
 
+/** 用 refresh token 换发新 token（request.ts 拦截器自动续期使用） */
+export const adminRefresh = (data: { refreshToken: string }) =>
+  request.post<AdminLoginResp>('/admin/refresh', data)
+
 /** 健康检查 */
 export const adminHealth = () => request.get<string>('/admin/health')
 

@@ -9,12 +9,17 @@ import { useUserStore } from '@/stores/user'
 import { usePermissionStore } from '@/stores/permission'
 
 // 创建 Axios 实例
+// [2026-08-19 根因修复] 绝不能在实例级写死 'Content-Type': 'application/json'。
+// 原因：axios 默认 transformRequest 在数据是普通对象时自动设置 application/json；
+// 但若此处写死，上传 FormData 时 hasJSONContentType=true 会触发
+// JSON.stringify(formDataToJSON(data)) —— 把 {file: File} 转成 {"file":{"uid":...}}，
+// 后端 @RequestParam MultipartFile 从 application/json body 里拿不到文件，
+// 参数绑定异常兜底 3000，前端拿到 data:null 误报"任务已启动"（本 bug 根因）。
+// 删除默认值后：JSON 请求由 axios 自动加 application/json；FormData 请求保持
+// FormData 原样，交给浏览器自动生成 multipart/form-data; boundary=...。
 const request: AxiosInstance = axios.create({
   baseURL: '/api',
   timeout: 30000,
-  headers: {
-    'Content-Type': 'application/json',
-  },
 })
 
 /**
@@ -30,6 +35,85 @@ const TOKEN_INVALID_CODES: ReadonlySet<number> = new Set([1001, 1002, 1003])
 
 /** HTTP 401 也视作 token 失效（兜底部分非 BizException 路径）。 */
 const HTTP_UNAUTHORIZED = 401
+
+/** Refresh token 的 localStorage key（与 stores/user.ts REFRESH_TOKEN_KEY 一致）。 */
+const REFRESH_TOKEN_KEY = 'refresh_token'
+
+/** Refresh 接口路径（相对 baseURL，与后端 /api/auth/refresh 对齐）。 */
+const REFRESH_PATH = '/auth/refresh'
+
+/**
+ * 裸 Axios 实例：不挂任何拦截器，专用于 Refresh Token 续期请求。
+ *
+ * <p>必须独立于 {@code request} 实例，否则续期请求会：
+ * <ol>
+ *   <li>请求拦截器附带已过期的旧 token（白名单接口虽不校验，但不干净）</li>
+ *   <li>响应拦截器在续期接口自身返回 1003 时递归触发续期 → 死循环</li>
+ * </ol>
+ */
+const rawAxios: AxiosInstance = axios.create({
+  baseURL: '/api',
+  timeout: 30000,
+})
+
+/**
+ * 续期并发去重：多个并发请求同时 token 失效时，只发一次 refresh 请求，
+ * 其余请求 await 同一个 promise，避免雪崩。
+ */
+let refreshPromise: Promise<boolean> | null = null
+
+/**
+ * 用 refreshToken 换发新的 access token（静默续期）。
+ *
+ * <p>成功时同步更新 localStorage（token / client_token / refresh_token）与
+ * Pinia user store，返回 true；失败（无 refreshToken / 接口报错 / 业务失败）返回 false。
+ */
+function tryRefreshToken(): Promise<boolean> {
+  if (refreshPromise) return refreshPromise
+  refreshPromise = (async () => {
+    const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY)
+    if (!refreshToken) return false
+    try {
+      const resp = await rawAxios.post<{
+        code: number
+        data?: { token?: string; refreshToken?: string }
+      }>(REFRESH_PATH, { refreshToken })
+      const body = resp.data
+      if (body.code === 0 && body.data?.token) {
+        const newToken = body.data.token
+        const newRefreshToken = body.data.refreshToken || refreshToken
+        localStorage.setItem('token', newToken)
+        localStorage.setItem('client_token', newToken) // 兼容 parser.ts 等老 key 读取方
+        localStorage.setItem(REFRESH_TOKEN_KEY, newRefreshToken)
+        // 同步 Pinia user store（仅当 store 已安装；失败不影响 localStorage 主路径）
+        try {
+          const userStore = useUserStore()
+          userStore.token.value = newToken
+          userStore.refreshToken.value = newRefreshToken
+        } catch {
+          /* store 未安装 → 忽略，localStorage 已是最新 */
+        }
+        return true
+      }
+      return false
+    } catch {
+      return false
+    } finally {
+      refreshPromise = null
+    }
+  })()
+  return refreshPromise
+}
+
+/** 是否 refresh 接口自身的请求（防止续期接口报错时递归续期）。 */
+function isRefreshRequest(url: string | undefined): boolean {
+  return !!url && url.includes(REFRESH_PATH)
+}
+
+/** 该请求是否已续期重放过一次（防止无限重放）。 */
+function hasAuthRetried(config: { _authRetried?: boolean } | undefined): boolean {
+  return !!config?._authRetried
+}
 
 /**
  * 防止并发请求触发多次跳转 / 多次 toast 的模块级标志位。
@@ -194,7 +278,7 @@ request.interceptors.request.use(
 
 // ============ 响应拦截器：统一处理业务错误码 + token 失效跳转 + traceId 回写 ============
 request.interceptors.response.use(
-  (response: AxiosResponse) => {
+  async (response: AxiosResponse) => {
     const body = response.data ?? {}
     const code = body.code as number | undefined
     const message = body.message as string | undefined
@@ -208,8 +292,23 @@ request.interceptors.response.use(
       return body.data ?? response.data
     }
 
-    // Token 失效 → 静默跳登录（不弹错误 toast，避免与登录提示叠加）
+    // Token 失效 → 先尝试静默续期（refresh_token 换新 token），成功则重放原请求；
+    // 续期失败才跳登录（不弹错误 toast，避免与登录提示叠加）。
+    // 匿名请求（无 token）不续期：直接走 handleAuthFailure（内部对匿名请求跳过跳转）。
     if (TOKEN_INVALID_CODES.has(code)) {
+      const config = response.config as InternalAxiosRequestConfig & {
+        _authRetried?: boolean
+      }
+      const hasToken = Boolean(
+        localStorage.getItem('token') || localStorage.getItem('client_token'),
+      )
+      if (hasToken && !isRefreshRequest(config?.url) && !hasAuthRetried(config)) {
+        const refreshed = await tryRefreshToken()
+        if (refreshed) {
+          // 重放原请求：请求拦截器会自动带上新 token
+          return request({ ...config, _authRetried: true })
+        }
+      }
       handleAuthFailure(getCurrentPath())
       return Promise.reject(
         new Error(message || '登录已过期，请重新登录'),
@@ -217,11 +316,20 @@ request.interceptors.response.use(
     }
 
     // 其他业务错误 → 弹 toast（带 traceId 方便用户报问题）+ 抛错
+    // [2026-08-19] reject 的 Error 携带 code / response 信息，供调用方精确判断
+    // （如 ParseUpload 需要识别 6208 同名任务并跳转到已有任务）。之前只抛裸 Error，
+    // 上层只能从 message 里碰运气，ExtractDuplicateJobId 完全失效。
     const traceIdSuffix = traceId ? ` (traceId: ${traceId})` : ''
     ElMessage.error(`${message || '请求失败'}${traceIdSuffix}`)
-    return Promise.reject(new Error(message || 'Error'))
+    const bizError = new Error(message || 'Error') as Error & {
+      code?: number
+      response?: { data?: unknown }
+    }
+    bizError.code = code
+    bizError.response = { data: body }
+    return Promise.reject(bizError)
   },
-  (error) => {
+  async (error) => {
     // HTTP 层错误（如 401 / 网络异常 / 后端 500）
     const status = error.response?.status
     const backendMsg = error.response?.data?.message as string | undefined
@@ -231,6 +339,18 @@ request.interceptors.response.use(
     syncTraceIdFromResponse(backendTraceId)
 
     if (status === HTTP_UNAUTHORIZED) {
+      const config = error.config as InternalAxiosRequestConfig & {
+        _authRetried?: boolean
+      }
+      const hasToken = Boolean(
+        localStorage.getItem('token') || localStorage.getItem('client_token'),
+      )
+      if (hasToken && !isRefreshRequest(config?.url) && !hasAuthRetried(config)) {
+        const refreshed = await tryRefreshToken()
+        if (refreshed) {
+          return request({ ...config, _authRetried: true })
+        }
+      }
       handleAuthFailure(getCurrentPath())
       return Promise.reject(new Error('登录已过期，请重新登录'))
     }

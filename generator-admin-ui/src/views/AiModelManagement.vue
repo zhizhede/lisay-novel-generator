@@ -130,10 +130,10 @@ async function handleSubmit() {
   await formRef.value?.validate()
   if (editing.value) {
     await updateModel(editing.value.modelCode, form)
-    ElMessage.success('更新成功')
+    ElMessage.success('更新成功，建议点列表行「测试」验证连通性')
   } else {
     await createModel(form)
-    ElMessage.success('创建成功')
+    ElMessage.success('创建成功，建议点列表行「测试」验证连通性')
   }
   dialogVisible.value = false
   loadList()
@@ -283,7 +283,12 @@ onMounted(loadList)
     >
       <el-form ref="formRef" :model="form" :rules="rules" label-width="120px">
         <el-form-item label="Code" prop="modelCode">
-          <el-input v-model="form.modelCode" :disabled="!!editing" />
+          <el-input
+            v-model="form.modelCode"
+            :disabled="!!editing"
+            placeholder="上游 API 真实模型名，如 MiniMax-Text-01"
+          />
+          <span class="hint">必须填上游 API 真实模型名（非简称），否则调用返回 400 unknown model。保存后可点列表行「测试」验证。</span>
         </el-form-item>
         <el-form-item label="名称" prop="modelName">
           <el-input v-model="form.modelName" />
