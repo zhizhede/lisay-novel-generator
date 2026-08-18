@@ -95,7 +95,18 @@ public class ModelRouter {
         globalModelIdSet.clear();
 
         for (AiProviderConfigDO p : providerMapper.selectAllEnabled()) {
-            providerIndex.put(p.getProviderCode(), toProviderConfig(p));
+            // [2026-08-19 修复] 同 provider_code 存在多条（GLOBAL + USER 私有）时，
+            // 必须保证 GLOBAL（scope_type=0）优先，USER 私有配置不得覆盖全局配置。
+            // 背景：DB 中 GLOBAL minimax(base_url=/v1) 与 USER minimax(base_url=anthropic
+            //       误配) 并存，SQL 按 scope_type ASC 加载 → USER 后写覆盖 GLOBAL →
+            //       所有引用 minimax 的 model 请求 .../anthropic/chat/completions → 404。
+            if (p.getScopeType() != null && ModelScope.USER.getCode() == p.getScopeType()) {
+                // USER 私有：仅当该 code 尚无任何记录时才登记（GLOBAL 已存在则让位）
+                providerIndex.putIfAbsent(p.getProviderCode(), toProviderConfig(p));
+            } else {
+                // GLOBAL / 未知 scope：始终覆盖（全局配置优先）
+                providerIndex.put(p.getProviderCode(), toProviderConfig(p));
+            }
         }
 
         for (AiModelConfigDO m : modelMapper.selectAllEnabled()) {
@@ -300,7 +311,34 @@ public class ModelRouter {
         }
         ModelConfig model = idIndex.get(modelId);
         if (model == null) {
-            throw new BizException(ResultCode.AI_MODEL_NOT_FOUND, "Model 不存在或已禁用: id=" + modelId);
+            // [2026-08-19 自愈] 内存未命中：DB 可能被 SQL 直改（新增/改名），rebuild 一次再查。
+            // 背景：运维直接 UPDATE ai_model_config 不走 Service 层，内存索引不会联动刷新。
+            log.info("[ModelRouter] resolveById 内存未命中，触发自愈 rebuild 后重查: id={}", modelId);
+            rebuild();
+            model = idIndex.get(modelId);
+            if (model == null) {
+                throw new BizException(ResultCode.AI_MODEL_NOT_FOUND, "Model 不存在或已禁用: id=" + modelId);
+            }
+        } else {
+            // [2026-08-19 自愈] 内存命中但 DB 已被 SQL 直改（典型：model_code 改名）→ 实时比对，不一致则 rebuild。
+            // 背景：进程启动后 SQL 直改 DB（如 minimax → MiniMax-Text-01），内存快照过期 →
+            //       请求体透传旧 model 名 → 上游 400 unknown model。
+            AiModelConfigDO latest = modelMapper.selectById(modelId);
+            if (latest != null) {
+                boolean codeChanged = !latest.getModelCode().equals(model.getCode());
+                boolean disabledInDb = latest.getStatus() == null
+                        || latest.getStatus() != AiConstants.MODEL_STATUS_ENABLED_NUMERIC;
+                if (codeChanged || disabledInDb) {
+                    log.warn("[ModelRouter] DB 与内存不一致，触发自愈 rebuild: id={} memCode={} dbCode={} dbStatus={}",
+                            modelId, model.getCode(), latest.getModelCode(), latest.getStatus());
+                    rebuild();
+                    model = idIndex.get(modelId);
+                    if (model == null) {
+                        throw new BizException(ResultCode.AI_MODEL_NOT_FOUND,
+                                "Model 不存在或已禁用: id=" + modelId);
+                    }
+                }
+            }
         }
 
         // 校验 scope
@@ -336,8 +374,15 @@ public class ModelRouter {
     public ProviderEndpoint resolve(String modelCode) {
         ModelConfig model = findByCode(modelCode);
         if (model == null) {
-            throw new BizException(ResultCode.AI_MODEL_NOT_FOUND,
-                    "Model 不存在或未启用: " + modelCode);
+            // [2026-08-19 自愈] 内存未命中：DB 可能被 SQL 直改（model_code 改名），rebuild 一次再查。
+            // 典型场景：getDefaultModel() 实时查 DB 返回新 code，而内存 modelIndex 还是旧 code。
+            log.info("[ModelRouter] resolve 内存未命中，触发自愈 rebuild 后重查: code={}", modelCode);
+            rebuild();
+            model = findByCode(modelCode);
+            if (model == null) {
+                throw new BizException(ResultCode.AI_MODEL_NOT_FOUND,
+                        "Model 不存在或未启用: " + modelCode);
+            }
         }
         ProviderConfig provider = providerIndex.get(model.getProvider());
         if (provider == null) {

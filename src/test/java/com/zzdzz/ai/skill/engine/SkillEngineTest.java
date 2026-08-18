@@ -148,6 +148,40 @@ class SkillEngineTest {
     }
 
     @Test
+    @DisplayName("指定 modelId → 按 resolveById 路由，LLM 收到对应模型")
+    void shouldRouteBySpecifiedModelId() {
+        SkillRegistry reg = mock(SkillRegistry.class);
+        when(reg.getRequired("novel.outline")).thenReturn(def());
+        ModelRouter router = router();
+        LlmClient llm = mock(LlmClient.class);
+        when(llm.chat(any(), any())).thenReturn(
+                LlmChatResult.builder()
+                        .model("gpt-4o-mini")
+                        .content("玄幻大纲：第一章 开端...")
+                        .promptTokens(100)
+                        .completionTokens(200)
+                        .finishReason("stop")
+                        .build());
+
+        SkillRequest req = SkillRequest.builder()
+                .skillCode("novel.outline")
+                .userInput("写玄幻大纲")
+                .vars(Map.of("genre", "fantasy"))
+                .userId(42L)
+                .modelId(10L)  // router() 中注册的 GLOBAL 模型 id
+                .build();
+
+        SkillResponse resp = engine(reg, router, llm).invoke(req);
+
+        assertThat(resp.isSuccess()).isTrue();
+        assertThat(resp.getUsedModel()).isEqualTo("gpt-4o-mini");
+        // LLM 收到的是指定模型对应的 modelCode，而非默认模型
+        ArgumentCaptor<LlmChatRequest> cap = ArgumentCaptor.forClass(LlmChatRequest.class);
+        verify(llm, times(1)).chat(cap.capture(), any());
+        assertThat(cap.getValue().getModel()).isEqualTo("gpt-4o-mini");
+    }
+
+    @Test
     @DisplayName("Skill 不存在 → success=false + AI_CONFIG_SKILL_NOT_FOUND")
     void shouldFailOnMissingSkill() {
         SkillRegistry reg = mock(SkillRegistry.class);

@@ -32,6 +32,9 @@ public class SkillRequest {
     /** 可选：调用方用户 ID（用于日志与限流） */
     Long userId;
 
+    /** 可选：指定使用的模型 ID（null → 引擎按默认模型路由） */
+    Long modelId;
+
     /** 可选：匿名设备身份（前端 localStorage 持久化 UUID，userId 为空时填写，用于审计） */
     String guestId;
 

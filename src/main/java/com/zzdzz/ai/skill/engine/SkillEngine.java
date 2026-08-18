@@ -180,7 +180,7 @@ public class SkillEngine {
             }
 
             state = SkillState.CALL_LLM;
-            ProviderEndpoint endpoint = modelRouter.resolve(modelRouter.getDefaultModel());
+            ProviderEndpoint endpoint = resolveEndpoint(request);
             LlmChatResult llmResult = callLlm(ctx, endpoint);
 
             state = SkillState.PARSE_RESPONSE;
@@ -217,6 +217,17 @@ public class SkillEngine {
             throw new BizException(ResultCode.AI_RUNTIME_UNEXPECTED,
                     AiModuleInfo.MODULE_NAME + " 异常: " + e.getMessage(), e);
         }
+    }
+
+    /**
+     * 路由 Provider / Model：优先按请求指定 modelId 解析（含 GLOBAL/USER 三层校验），
+     * 未指定时回退引擎默认模型。
+     */
+    private ProviderEndpoint resolveEndpoint(SkillRequest request) {
+        if (request.getModelId() != null) {
+            return modelRouter.resolveById(request.getModelId(), request.getUserId());
+        }
+        return modelRouter.resolve(modelRouter.getDefaultModel());
     }
 
     private void validateInput(SkillRequest req) {
@@ -335,7 +346,7 @@ public class SkillEngine {
             }
 
             // 2. 路由 Provider / Model
-            ProviderEndpoint endpoint = modelRouter.resolve(modelRouter.getDefaultModel());
+            ProviderEndpoint endpoint = resolveEndpoint(request);
 
             // 3. 构造 LLM 请求（强制 stream=true）
             List<Message> msgs = List.of(
