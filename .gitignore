@@ -137,6 +137,11 @@ _*.bat
 _*.cmd
 _*.py
 _*.txt
+_*.jsh
+_*.cjs
+_*.js
+_*.png
+_*.jpg
 # 本地 yaml 备份（修改 application-local.yml 时常见）
 *.bak.yml
 *.bak.yaml
@@ -223,7 +228,13 @@ scripts/test-write-tool.ps1
 scripts/reports/audit-*/
 # Playwright E2E 巡检产物截图（每次跑覆盖，非回归 baseline）
 scripts/reports/pw-e2e-*.png
+# Playwright 单点诊断产物（截图 + 一次性验证脚本，非回归 baseline）
+scripts/reports/pw-diag-*.png
+scripts/reports/pw-diag-*.cjs
 # scripts/ 临时调试截图（IDE 截图工具残留）
 scripts/tmp-*.png
 # 本地调试日志目录（启动报错 / 临时复盘文档）
 docs/logs-temp/
+# 误操作嵌套目录（点错路径生成）+ AJV schema dump 临时区
+scripts/scripts/
+tmp-ajv-extract/
